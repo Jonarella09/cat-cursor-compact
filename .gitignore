@@ -1,0 +1,15 @@
+/out/
+/tmp/
+/Checks/
+**/obj/
+**/bin/
+**/.vs/
+*.obj
+*.res
+*.exe
+*.pdb
+*.zip
+*.log
+*.user
+/launcher/Assets.h
+/window/fixture/

@@ -1,19 +1,31 @@
 # Cat Cursor Compact
 
-This is the public download channel for Cat Cursor Compact on Windows 11 x64.
+**4.0.0 Direct · Windows 11 x64**
 
-[Browse releases](https://github.com/Jonarella09/cat-cursor-compact/releases)
+A little cat follows the pointer, reaches for clicks and settles down when you stop moving. Pick one of 17 coats, paint your own in Coat Studio or switch back to the Windows cursor in selected apps.
 
-## Getting the app
+[**Download the Windows ZIP**](https://github.com/Jonarella09/cat-cursor-compact/releases/download/v4.0.0/CatCursorCompact-Offline-Setup-x64.zip) · [Try the coat preview](https://jonarella09.github.io/cat-cursor-compact/) · [Release notes](https://github.com/Jonarella09/cat-cursor-compact/releases/tag/v4.0.0) · [Build from source](BUILDING.md)
 
-When a release is available, open its **Assets** list and download **CatCursorCompact-Offline-Setup-x64.zip**. Extract the whole ZIP to a writable folder and run **Prepare Cat Cursor.exe**. Allow about 3 GB of free space for setup. Keep your previous copy until you have checked your saved coat and settings.
+## Install
 
-GitHub’s automatically generated source archives contain this documentation only.
+1. Download **CatCursorCompact-Offline-Setup-x64.zip** (95.6 MB). The Windows executables are unsigned. Check the SHA-256 digest against the release notes.
+2. Choose **Extract All** and use a new writable folder with at least 3 GB free. The kit builds the animation data locally.
+3. Run **Prepare Cat Cursor.exe**, select **Start** and let it finish verifying the files.
+4. Exit any previous copy from the tray. In **Cat Cursor Compact**, open **Cat Cursor with dot.exe**. To keep the Windows pointer, open **App/CatCursorCompact.exe**.
 
-## Update alerts
+## Update and keep your cat
 
-Starting with RC11, Cat Cursor checks this channel after startup and about once an hour while running. A stable new major version such as 3.0.0 triggers a notification once the Windows ZIP is available. Select the notification or the download item in the tray menu to open the ZIP in your browser. Installation is always your choice.
+Save and close Coat Studio. Right-click the tray icon and choose **Updates → Check now**.
 
-Right-click the tray icon and choose **Updates** to turn off automatic checks or check manually. Release candidates, previews, patches and minor releases do not trigger alerts.
+- **Update now** installs the new version in a separate folder and restarts the app. Leave the app running and allow 4 GB free.
+- **Download ZIP** opens the download in your browser on earlier versions. Follow the installation steps above. Accept the transfer prompt when it appears.
 
-The automatic check contacts GitHub directly. No Cat Cursor account is needed. The app does not send your coat designs, app rules or pointer activity.
+Keep the previous folder until you have checked your coat, settings and app rules. To bring a painted coat to another PC, copy **App/My cat.json** from your old folder and select it under **Updates → Import coat**.
+
+Automatic checks contact GitHub for stable major releases. You can turn them off under **Updates**. Installation starts only when you choose it.
+
+## Source
+
+The [Windows app](src), [launchers](launcher), [setup window](window), [coat map generator](maps), [preparation scripts](setup) and [website](docs) are here. The original v4.0.0 tag predates this source import. Use the source snapshot linked in the release notes to build that version. The Windows ZIP also supplies versioned build dependencies.
+
+Original cat and motion reference by [@bitan_builds](https://cat-cursor-xi.vercel.app/#play). See the offline kit for third-party notices.
