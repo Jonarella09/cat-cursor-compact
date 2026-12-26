@@ -1,10 +1,11 @@
 Cat Cursor Compact 5.0.0 Direct
-Offline preparation kit for Windows 11 x64
+Offline preparation kit for Windows 11 x64 (Setup 2)
 Preview colors in Coat Studio and choose Start with Windows in Movement.
 
 1. Extract the entire archive to a new writable folder on a local drive.
    Keep the extracted folder separate from any copy you already use.
-   Allow 3 GB free for the animation files and temporary work.
+   We recommend 3 GB free on that drive. A fresh setup checks for
+   2,600 MB of free space for the animation files and temporary work.
 
 2. Open Prepare Cat Cursor.exe and click Start. The first setup takes
    several minutes. It works offline. You can stop and retry in the same
@@ -33,12 +34,16 @@ is about 1.54 GB. Your preferences, custom coats and exclusions stay
 with your old copy until you explicitly transfer them. No installer
 service, startup registration, system runtime or download is required.
 
-If setup stops, see Setup\setup.log. Extracting to a new, short folder
-path can help with incomplete copies and path length problems. A file
-mismatch stops setup so a different result is never presented as 5.0.0.
-If it repeats on your PC, keep your previous installation and check the setup log.
+If setup stops, read the message and choose Open log. Each attempt
+is recorded in Setup\setup.log if the folder is writable. Logs are
+local and can include file paths. Review them before sharing.
+For a long path, move the entire Cat Cursor Offline Kit to a shorter
+writable path such as D:\Cats and run Prepare Cat Cursor.exe there.
+For low space, free the amount shown on the indicated drive, or move
+the entire kit to another local drive. Keep any existing copy separate.
+A mismatch stops setup before the prepared folder is made available.
 
-The Windows executables are unsigned. Check the ZIP checksum on GitHub.
+The Windows executables are unsigned. Check the SHA-256 supplied with this ZIP.
 Keep Windows security protections enabled. Do not run an untrusted copy.
 The original cat and motion reference are by @bitan_builds at
 https://cat-cursor-xi.vercel.app/#play

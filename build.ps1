@@ -20,7 +20,8 @@ $dest = Join-Path $root ('out/' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 $kit = Join-Path $dest 'Cat Cursor Offline Kit'
 $setup = Join-Path $kit 'Setup'
 $runtime = Join-Path $setup 'runtime'
-if ($kit.Length -ge 144) { throw 'Clone into a shorter path.' }
+# Match the 5.0.0 setup output tree, including the longest installed notice.
+if ($kit.Length -gt 170) { throw "The output folder path is $($kit.Length) characters (max 170). Clone into a shorter path." }
 New-Item -ItemType Directory -Path $dest | Out-Null
 # The verified kit provides the exact .NET runtime, JS dependencies, reference
 # material, cursor and notices. Replace all project-owned build products.

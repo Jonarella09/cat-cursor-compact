@@ -26,6 +26,19 @@ Each run creates a new folder under `out`. It compiles both C# projects and the 
 - To build just the setup kit, append `-KitOnly`. Run **Prepare Cat Cursor.exe** in the resulting **Cat Cursor Offline Kit** folder to prepare the app later.
 - Native compiler timestamps may change. The build writes checksums for locally compiled files into the output kit. The checked-in [release manifest](setup/v500.json) stays unchanged. Changes to animation output require a deliberate update to the relevant reference hashes.
 
+## Test offline setup
+
+Run `node --test tests/setup.cjs` with Node 22.20.0 or use the supplied
+`Setup/node.exe`. These tests use simulated Windows paths and free space.
+They cover a 150-character folder, the 170-character limit for this build,
+resume credit, and failures before the first write.
+
+For a release check, extract the full ZIP into a new writable folder with
+a 150-character path including the kit name. Run **Prepare Cat Cursor.exe**
+and check that **Setup/setup.log** records the volume, free bytes, phases,
+launcher result and all 392 matching files. Use **Open log** after an error.
+Review paths in the log before sharing it.
+
 ## Test a prepared build
 
 Pass the new copy's **App** directory to the test runner. This example selects the latest build.

@@ -3,19 +3,73 @@
 // including its executable, presets, material maps, runtime and launchers.
 const fs=require('node:fs'), path=require('node:path'), os=require('node:os');
 const {spawn}=require('node:child_process'), crypto=require('node:crypto');
-const {schedule,stabilize}=require('./schedule.cjs');
+let stabilize,reference,records,jobs,bytes,size;
 const root=__dirname, home=path.dirname(root), join=path.join;
 const target=join(home,'Cat Cursor Compact'), work=join(root,'work');
 const stage=join(work,'stage'), app=join(stage,'App');
-const reference=JSON.parse(fs.readFileSync(join(root,'v500.json'),'utf8').replace(/^\uFEFF/,''));
-const records=Object.keys(reference);
 const referenceTotal=1544103398;
-const jobs=schedule();
-const bytes=records.reduce((sum,item)=>sum+reference[item][0],0);
-const size=jobs.reduce((count,job)=>count+job.weight,0);
+const required=2600000000, volume=path.parse(home).root;
+const drive=/^[A-Z]:/i.test(volume)?volume.slice(0,2):'the setup drive';
+let phase='startup', logging=false;
+function readKit(){
+  phase='manifest';
+  const plan=require('./schedule.cjs');
+  stabilize=plan.stabilize;
+  jobs=plan.schedule();
+  reference=JSON.parse(fs.readFileSync(join(root,'v500.json'),'utf8').replace(/^\uFEFF/,''));
+  records=Object.keys(reference);
+  bytes=records.reduce((sum,item)=>sum+reference[item][0],0);
+  size=jobs.reduce((count,job)=>count+job.weight,0);
+  check(records.length===392&&bytes===referenceTotal,'Incomplete setup manifest. Extract the entire ZIP again.');
+}
 const live=new Set(), started=Date.now();
 const logfile=join(root,'setup.log'), clock=()=>((Date.now()-started)/1000).toFixed(1);
-const log=message=>fs.appendFileSync(logfile,clock()+"s  "+message+"\n");
+function log(message){
+  if(!logging)return;
+  try{fs.appendFileSync(logfile,clock()+"s  "+String(message).replaceAll(home,'<kit>')+"\n")}
+  catch{logging=false} // Never turn a logging failure into a misleading setup error.
+}
+function begin(name){
+  phase=name;log('phase='+name);
+}
+function checkPaths(){
+  // Allow for the whole installed tree, including notices, and the longest
+  // scratch names. Support conventional Windows paths without registry changes.
+  const paths=[join(root,'reference/node_modules/@napi-rs/canvas-win32-x64-msvc/skia.win32-x64-msvc.node'),
+    join(app,'CoatMap.bin.'+'0'.repeat(32)+'.tmp')];
+  for(const file of records)paths.push(join(target,file),join(stage,file));
+  for(const job of jobs)for(const file of job.files)paths.push(join(work,file));
+  const longest=Math.max(...paths.map(p=>p.length));
+  const directory=Math.max(...paths.map(p=>path.dirname(p).length));
+  const limit=home.length+Math.min(259-longest,248-directory);
+  log('kitChars='+home.length+' maxKitChars='+limit+' longestFileChars='+longest+' longestDirChars='+directory);
+  check(home.length<=limit,'Folder path too long ('+home.length+' characters, max '+limit+'). Move the whole kit to a shorter path, then retry.');
+}
+function available(){
+  const free=fs.statfsSync(root,{bigint:true});
+  return Number(free.bavail*free.bsize);
+}
+function checkSpace(){
+  const free=available();
+  let credit=0;
+  log('drive='+drive+' availableBytes='+free+' requiredBytes='+required);
+  if(free<required&&fs.existsSync(join(work,'kit-version'))){
+    phase='resume';
+    for(const j of jobs)for(const f of j.files){
+      const item=key(f);
+      if(matches(join(work,f),item)||matches(join(stage,item),item))credit+=reference[item][0];
+    }
+    for(const item of records)if(!/\.(?:rig|frames)$/.test(item)&&matches(join(stage,item),item))credit+=reference[item][0];
+    for(const pre of ['','Orange'])for(const a of [0,1046,2091]){
+      const raw=join(work,'gaze24',pre+'Gaze-'+a+'.raw');
+      if(regular(raw))credit+=Math.min(155000000,fs.statSync(raw).size);
+    }
+  }
+  phase='space';
+  const needed=Math.max(0,required-credit);
+  log('resumeCreditBytes='+credit+' requiredFreeBytes='+needed+' shortfallBytes='+Math.max(0,needed-free));
+  check(free>=needed,drive+' has '+Math.floor(free/1e6)+' MB free. Setup needs '+Math.ceil(needed/1e6)+' MB. Free at least '+Math.ceil((needed-free)/1e6)+' MB and retry.');
+}
 let value=0;
 function update(percent,message){
   value=Math.max(value,Math.min(100,Math.floor(percent)));
@@ -41,9 +95,12 @@ function verify(p,item){
 }
 function run(exe,args,folder,tag){
   return new Promise((ok,fail)=>{
-    const out=fs.openSync(logfile,'a'), t=Date.now();
-    const child=spawn(exe,args,{cwd:folder,windowsHide:true,stdio:['ignore',out,out]});
-    fs.closeSync(out);live.add(child);
+    const t=Date.now();
+    let out='ignore',child;
+    if(logging)try{out=fs.openSync(logfile,'a')}catch{logging=false}
+    try{child=spawn(exe,args,{cwd:folder,windowsHide:true,stdio:['ignore',out,out]})}
+    finally{if(out!=='ignore')fs.closeSync(out)}
+    live.add(child);
     child.once('error',e=>{live.delete(child);fail(e)});
     child.once('close',code=>{
       live.delete(child);
@@ -173,6 +230,8 @@ function exactContents(dir){
   }
 }
 async function main(){
+  try{regular(logfile);logging=true}catch{}
+  log('5.0.0 setup 2 started '+new Date().toISOString()+' '+process.platform+' '+os.release()+' '+process.arch+' '+process.version+' drive='+drive+' kitChars='+home.length);
   process.chdir(root);
   delete process.env.NODE_PATH;delete process.env.NODE_OPTIONS;
   delete process.env.NAPI_RS_NATIVE_LIBRARY_PATH;delete process.env.NAPI_RS_FORCE_WASI;
@@ -182,34 +241,22 @@ async function main(){
   try{os.setPriority(0,os.constants.priority.PRIORITY_BELOW_NORMAL)}catch{}
   check(process.platform==='win32'&&process.arch==='x64'&&process.version==='v22.20.0','Use the included Windows setup program.');
   check(!fs.existsSync(target),'Cat Cursor Compact already exists. Use a new folder.');
-  check(home.length<144,'Extract to a shorter folder path and retry.');
-  check(records.length===392&&bytes===referenceTotal,'Incomplete setup manifest.');
-  const free=fs.statfsSync(root);
-  let space=free.bavail*free.bsize;
-  if(space<2600000000&&fs.existsSync(join(work,'kit-version'))){
-    for(const j of jobs)for(const f of j.files){
-      const item=key(f);
-      if(matches(join(work,f),item)||matches(join(stage,item),item))space+=reference[item][0];
-    }
-    for(const item of records)if(!/\.(?:rig|frames)$/.test(item)&&matches(join(stage,item),item))space+=reference[item][0];
-    for(const pre of ['','Orange'])for(const a of [0,1046,2091]){
-      const raw=join(work,'gaze24',pre+'Gaze-'+a+'.raw');
-      if(regular(raw))space+=Math.min(155000000,fs.statSync(raw).size);
-    }
-  }
-  check(space>2600000000,'Free more space on this drive and retry.');
-  log('5.0.0 offline preparation started '+new Date().toISOString());
+  readKit();
+  begin('paths');checkPaths();
+  begin('space');checkSpace();
+  begin('assemble');
   update(1,'Checking the offline setup files');
   assemble();
   update(4,'Preparing movement and 3D geometry');
-  await bake();
-  await maps();
+  begin('animations');await bake();
+  begin('paint');await maps();
   update(92,'Verifying the complete 5.0.0 build');
-  exactContents(stage);
+  begin('verification');exactContents(stage);
+  begin('launcher');
   update(99,'Testing the launcher without touching your cursor');
   await run(join(stage,'Cat Cursor with dot.exe'),['--check'],stage,'launcher test');
   check(!fs.existsSync(target),'The destination is already in use.');
-  fs.renameSync(stage,target);
+  begin('finish');fs.renameSync(stage,target);
   // Reclaim only intermediate files this installer generated.
   for(const color of ['','Orange'])for(const i of [0,1046,2091]){
     const temp=join(work,'gaze24',color+'Gaze-'+i+'.raw');
@@ -220,7 +267,18 @@ async function main(){
 }
 main().catch(e=>{
   for(const proc of live)proc.kill();
-  try{log(e.stack||String(e))}catch{}
-  update(value,e.code==='ENOSPC'?'Free up 3 GB, then retry.':e.code==='EACCES'||e.code==='EPERM'?'Use a folder you can write to.':e.code?'Check the extracted kit and setup.log.':e.message);
+  let message=e.message;
+  if(e.code==='ENOSPC')message='Out of space on '+drive+'. Free space on that drive and retry.';
+  else if(e.code==='ENAMETOOLONG')message='Move the whole kit to a shorter path, then retry.';
+  else if(e.code==='EACCES'||e.code==='EPERM'||e.code==='EROFS')message='Access denied. Move the whole kit to a writable folder and retry.';
+  else if(e.code==='EBUSY')message='A setup file is in use. Close any open copy and retry.';
+  else if(phase==='manifest'||e.code==='ENOENT'||e.code==='MODULE_NOT_FOUND')message='Missing or damaged setup files. Extract the entire ZIP to a new folder.';
+  else if(e.code&&phase==='space')message='Could not check free space on '+drive+'. Move the kit to a local drive and retry.';
+  else if(e.code)message='Setup failed during '+phase+' ('+e.code+'). Check the extracted kit.';
+  else if(message.includes(home))message='Unexpected file in the kit. Extract the ZIP to a fresh folder.';
+  log('FAILED phase='+phase+' code='+(e.code||'CHECK')+' operation='+(e.syscall||'check')+' '+message);
+  log(e.stack||String(e));
+  if(phase!=='paths'&&phase!=='manifest'&&phase!=='startup')try{log('remainingBytes='+available())}catch{}
+  update(value,'Error: '+message);
   process.exitCode=1;
 });
