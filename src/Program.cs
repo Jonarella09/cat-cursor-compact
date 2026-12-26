@@ -117,7 +117,7 @@ internal static class Program
             return 0;
         }
         Application.EnableVisualStyles();
-        Pattern? imported=!trial&&!verify?CoatTransfer.OnLaunch():null;
+        Pattern? imported=!trial&&!verify?CoatTransfer.OnLaunch(ref startDot):null;
         using var window=new Overlay();
         using var menu=new ContextMenuStrip();
         var home=menu.Items.Add("Cat Cursor…");
@@ -196,7 +196,13 @@ internal static class Program
         }
         home.Click+=(_,_)=>OpenCenter(0);
         apps.Click+=(_,_)=>OpenCenter(2);
-        dotItem.Click+=(_,_)=>{requested=!requested;UpdateMode();};
+        dotItem.Click+=(_,_)=>{
+            requested=!requested;UpdateMode();
+            if(!trial){
+                try{WindowsStartup.User.UpdateDot(WindowsStartup.Executable,requested);}
+                catch(Exception e)when(WindowsStartup.Recoverable(e)){Warn("The dot changed, but Windows startup could not be updated.");}
+            }
+        };
         pause.Click+=(_,_)=>Toggle();
         tray.DoubleClick+=(_,_)=>Toggle();
         var prefs=trial?new Preferences():Preferences.Load();

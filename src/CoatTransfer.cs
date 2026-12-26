@@ -71,10 +71,14 @@ internal static class CoatTransfer
             if(prior!=null&&JsonSerializer.Serialize(prior)==JsonSerializer.Serialize(current))data=prior;
         }catch(Exception e)when(Recoverable(e)){}
         Restore(data,target);
-        string preference=Path.Combine(old,"Update workspace.txt");
-        if(File.Exists(preference)&&new FileInfo(preference).Length<512)
-            File.Copy(preference,Path.Combine(target,"Update workspace.txt"));
+        CopyWorkspace(old,target);
         Confirm(old,target,from);
+    }
+    static void CopyWorkspace(string old,string target){
+        string preference=Path.Combine(old,"Update workspace.txt");
+        string dest=Path.Combine(target,"Update workspace.txt");
+        if(!File.Exists(dest)&&File.Exists(preference)&&new FileInfo(preference).Length<512)
+            File.Copy(preference,dest);
     }
     internal static void Confirm(string old,string target,int from){
         if(JsonSerializer.Serialize(Capture(old,from))!=JsonSerializer.Serialize(Capture(target,from)))
@@ -112,14 +116,59 @@ internal static class CoatTransfer
             throw;
         }
     }
-    internal static Pattern? OnLaunch(){
+    // A fresh ZIP can be unpacked into a different folder. Read only the
+    // registered copy's data and require consent before switching the path.
+    static (WindowsStartup.Entry Entry,int Version)? PreviousCopy(){
+        try{
+            var previous=WindowsStartup.User.Get();
+            if(previous==null||previous.Is(WindowsStartup.Executable)||!File.Exists(previous.Path))return null;
+            var info=System.Diagnostics.FileVersionInfo.GetVersionInfo(previous.Path);
+            if(info.ProductName!="Cat Cursor Compact"||info.FileMajorPart<2||info.FileMajorPart>Major)return null;
+            return (previous,info.FileMajorPart);
+        }catch(Exception e)when(WindowsStartup.Recoverable(e)||e is System.ComponentModel.Win32Exception){return null;}
+    }
+    static Snapshot FromRegisteredCopy(WindowsStartup.Entry previous,int major){
+        string old=Path.GetDirectoryName(previous.Path)!;
+        var data=Capture(old,major);
+        if(data.Appearance?.Skin=="Custom"&&data.Cat==null)throw new InvalidDataException("The saved custom coat is missing.");
+        if(data.Rules!=null)Rules.Validate(data.Rules);
+        return data;
+    }
+    static void SwitchCopy(WindowsStartup startup,WindowsStartup.Entry previous,string next,Snapshot data){
+        var old=Path.GetDirectoryName(previous.Path)!;
+        var target=Path.GetDirectoryName(next)!;
+        if(startup.Get()!=previous)throw new IOException("Windows startup changed.");
+        Restore(data,target);
+        CopyWorkspace(old,target);
+        Confirm(old,target,data.FromMajor);
+        startup.Set(previous,new(next,previous.Dot));
+    }
+    internal static Pattern? OnLaunch(ref bool startDot){
         try{
             var root=AppContext.BaseDirectory;
-            var data=Offer(Pending,root,Major);
+            if(Names.Any(n=>File.Exists(Path.Combine(root,n))))return null;
+            var registered=PreviousCopy();
+            var data=registered is { } prior?FromRegisteredCopy(prior.Entry,prior.Version):Offer(Pending,root,Major);
             if(data==null)return null;
-            var answer=MessageBox.Show("Bring your saved coat, appearance, app rules and theme into this copy? The old folder stays untouched.","Welcome to "+BuildInfo.Product,MessageBoxButtons.YesNo,MessageBoxIcon.Question);
-            if(answer==DialogResult.Yes)Restore(data,root);
-            try{File.Delete(Pending);}catch(Exception e)when(Recoverable(e)){}
+            string prompt=registered!=null
+                ?"Bring your coat, settings and app rules from the copy that starts with Windows? This copy will open when you sign in. The old folder stays untouched."
+                :"Bring your saved coat, appearance, app rules and theme into this copy? The old folder stays untouched.";
+            var answer=MessageBox.Show(prompt,"Welcome to "+BuildInfo.Product,MessageBoxButtons.YesNo,MessageBoxIcon.Question);
+            if(answer==DialogResult.Yes){
+                if(registered is { } existing){
+                    try{
+                        SwitchCopy(WindowsStartup.User,existing.Entry,WindowsStartup.Executable,data);
+                        startDot=existing.Entry.Dot;
+                    }catch(Exception e)when(WindowsStartup.Recoverable(e)){
+                        MessageBox.Show("The old folder is intact. Check the coat and settings here, then use Movement → Start with Windows to switch copies.\n\n"+e.Message,
+                            "Transfer incomplete",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+                        return null;
+                    }
+                }else Restore(data,root);
+            }
+            if(registered==null||answer==DialogResult.Yes){
+                try{File.Delete(Pending);}catch(Exception e)when(Recoverable(e)){}
+            }
             return answer==DialogResult.Yes?data.Cat:null;
         }catch(Exception e)when(Recoverable(e)){
             MessageBox.Show("Couldn’t restore the update backup. Keep the old App folder. Use Updates → Import coat to bring back My cat.json.","Cat Cursor");
@@ -151,6 +200,48 @@ internal static class CoatTransfer
         File.WriteAllText(Path.Combine(old,Names[3]),"Dark");
         try{Migrate(old,direct,2,3,handoff);throw new Exception("Replaced an existing coat");}catch(IOException){}
         Console.WriteLine("Direct transfer passed for a painted custom coat with fills, settings, stale snapshot and conflict protection.");
+        // Use a private registration in memory. Test builds never touch the
+        // signed-in user's Run key or launch an overlay.
+        string? command=null;
+        var startup=new WindowsStartup(()=>command,value=>command=value);
+        string Exe(string dir)=>Path.Combine(dir,"CatCursorCompact.exe");
+        var entry=new WindowsStartup.Entry(Exe(old),true);
+        startup.Set(null,entry);
+        Assert(command=="\""+Exe(old)+"\" --dot"&&startup.Get()==entry);
+        startup.UpdateDot(Exe(direct),false);Assert(startup.Get()==entry);
+        startup.UpdateDot(Exe(old),false);Assert(command=="\""+Exe(old)+"\"");
+        startup.UpdateDot(Exe(old),true);Assert(startup.Get()==entry);
+        string workspace="Update workspace.txt";
+        File.WriteAllText(Path.Combine(old,workspace),root);
+        var stage=Dir(Path.Combine(root,"New version","App"));
+        Migrate(old,stage,4,5,handoff);
+        var rollback=old+"-previous";
+        Directory.Move(old,rollback);
+        try{
+            Directory.Move(stage,old);
+            try{
+                Confirm(rollback,old,4);
+                Assert(startup.Get()==entry&&Capture(old,5).Appearance?.Skin=="Custom");
+                Assert(File.ReadAllText(Path.Combine(old,workspace))==root);
+                Assert(ReadCat(Path.Combine(old,Names[0])).Marks.SequenceEqual(cat.Marks));
+            }finally{Directory.Move(old,stage);}
+        }finally{Directory.Move(rollback,old);}
+        Assert(startup.Get()==entry&&File.Exists(source));
+        var manual=Dir(Path.Combine(root,"ZIP with spaces","App"));
+        var transfer=FromRegisteredCopy(entry,4);
+        try{SwitchCopy(startup,entry,Exe(direct),transfer);throw new Exception("Overwrote existing settings");}catch(IOException){}
+        Assert(startup.Get()==entry);
+        SwitchCopy(startup,entry,Exe(manual),transfer);
+        Assert(startup.Get()==new WindowsStartup.Entry(Exe(manual),true));
+        Assert(File.ReadAllText(Path.Combine(manual,workspace))==root);
+        Assert(Capture(manual,5).Appearance?.Skin=="Custom");
+        Confirm(old,manual,4);
+        startup.Set(startup.Get(),null);
+        startup.UpdateDot(Exe(manual),true);
+        Assert(command==null);
+        command=entry.Command+" unexpected";
+        try{startup.Get();throw new Exception("Unexpected startup command accepted");}catch(InvalidDataException){}
+        Console.WriteLine("Sign-in passed for dot modes, disabled startup, Direct swap, rollback, ZIP relocation and conflict handling.");
         foreach(string name in new[]{"Offline Kit/Cat Cursor Compact/App","Portable/App"}){
             string target=Dir(Path.Combine(root,name)),dest=Path.Combine(target,Names[0]);
             Assert(Offer(handoff,target,2)==null);

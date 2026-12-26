@@ -80,9 +80,9 @@ internal sealed class DeskButton:Button{
 internal sealed class OptionRow:CheckBox
 {
     readonly string detail;
-    internal OptionRow(string label,string note,Action click){
-        Text=label;detail=note;AccessibleName=label;AccessibleDescription=note;AutoCheck=false;TabStop=true;
-        Cursor=Cursors.Hand;Click+=(_,_)=>click();
+    internal OptionRow(string label,string note,Action? click=null){
+        Text=label;detail=note;AccessibleName=label;AccessibleDescription=note;AutoCheck=click==null;TabStop=true;
+        Cursor=Cursors.Hand;if(click!=null)Click+=(_,_)=>click();
         SetStyle(ControlStyles.UserPaint|ControlStyles.ResizeRedraw|ControlStyles.OptimizedDoubleBuffer,true);
     }
     protected override void OnPaint(PaintEventArgs e){

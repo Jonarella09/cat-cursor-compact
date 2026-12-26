@@ -15,6 +15,7 @@ internal sealed class CatCenter:Form
     readonly CatScene scene=new();
     readonly Dictionary<Coat,DeskButton> choices=new();
     readonly Dictionary<int,OptionRow> switches=new();
+    readonly OptionRow startup;
     readonly Dictionary<int,DeskButton> selectors=new();
     readonly DeskButton[] nav=new DeskButton[5];
     SizePage? sizes;
@@ -25,7 +26,7 @@ internal sealed class CatCenter:Form
     readonly Icon? appIcon;
     int page=-1,state,rate;
     long saved;
-    bool ready;
+    bool ready,readingStartup;
     AppPicker? picker;
     static readonly string[] rest=["Automatic","Stay seated","Nap sooner"],timings=["Classic","Midpoint","Late"],modes=["System","Light","Dark"];
     static readonly int[] hz=[60,72,120,144];
@@ -81,12 +82,17 @@ internal sealed class CatCenter:Form
         Option(15,"Mouse gestures","Stroke to purr. Shake to tumble.");
         Option(13,"Fade after a nap","Fade until you move the mouse.");
         Option(14,"Windows composition","Use the compact desktop overlay.");
+        startup=new OptionRow("Start with Windows","Open Cat Cursor when you sign in.");
+        // UI Automation can change a CheckBox without raising Click.
+        startup.CheckedChanged+=(_,_)=>{if(!readingStartup&&!preview)SetStartup(startup.Checked);};
+        tips.SetToolTip(startup,"Starts for your Windows account. Windows Settings → Apps → Startup can also disable it.");
+        motion.Controls.Add(startup);
         rail.Paint+=PaintRail;gallery.Paint+=PaintGallery;motion.Paint+=PaintMotion;
         rail.TabIndex=0;gallery.TabIndex=1;motion.TabIndex=2;
         if(preview){state=(1<<29)|(144<<21)|((int)Coat.Tora<<16)|0x1ffa|(1<<30);rate=14397;}
         ready=true;SizeForScreen(true);Palette();Go(initial);
         Shown+=(_,_)=>{T.Frame(this);if(!preview){RefreshState();poll.Start();}};
-        Activated+=(_,_)=>{if(!preview&&ready){T.Refresh();RefreshState();}};
+        Activated+=(_,_)=>{if(!preview&&ready){T.Refresh();RefreshState();if(page==1)RefreshStartup();}};
         poll.Tick+=(_,_)=>{if(WindowState!=FormWindowState.Minimized){T.Refresh();RefreshState();}};
         T.Changed+=Palette;
     }
@@ -126,6 +132,37 @@ internal sealed class CatCenter:Form
     }
     void Send(int op,int arg=0){
         int value=Query(op,arg);if(value!=0)UpdateState(value,Query(18));
+    }
+    void RefreshStartup(){
+        if(preview)return;
+        readingStartup=true;
+        try{
+            startup.Checked=WindowsStartup.User.Get()?.Is(WindowsStartup.Executable)==true;
+            startup.Enabled=true;
+            startup.AccessibleDescription="Open Cat Cursor when you sign in.";
+        }catch(Exception e)when(WindowsStartup.Recoverable(e)){
+            startup.Enabled=false;
+            startup.AccessibleDescription="Windows startup settings are unavailable.";
+        }finally{readingStartup=false;}
+        startup.Invalidate();
+    }
+    void SetStartup(bool enabled){
+        try{
+            var service=WindowsStartup.User;
+            var old=service.Get();
+            string exe=WindowsStartup.Executable;
+            if(!enabled){
+                if(old?.Is(exe)==true)service.Set(old,null);
+            }else if(old?.Is(exe)!=true){
+                if(old!=null&&MessageBox.Show(this,"Start this copy when you sign in instead of the other Cat Cursor folder?",
+                        "Start with Windows",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
+                int current=Query(0);
+                if(current==0)throw new IOException("The running cursor did not respond. Try again.");
+                service.Set(old,new(exe,(current&2)!=0));
+            }
+        }catch(Exception e)when(WindowsStartup.Recoverable(e)){
+            MessageBox.Show(this,e.Message,"Couldn’t change startup",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+        }finally{RefreshStartup();}
     }
     void ImportCoat(){
         if(!CoatTransfer.Pick(this,out var coat))return;
@@ -180,6 +217,7 @@ internal sealed class CatCenter:Form
     void Go(int n){
         sizes?.Flush();
         page=Math.Clamp(n,0,nav.Length-1);
+        if(page==1)RefreshStartup();
         if(page==3&&sizes==null){sizes=new SizePage((op,code)=>Query(op,code));Controls.Add(sizes);}
         if(page==4&&releases==null){releases=new ReleasePage(preview,()=>Query(ReleaseWatch.Reload),ImportCoat);Controls.Add(releases);}
         if(sizes!=null)sizes.Visible=page==3;
@@ -270,6 +308,7 @@ internal sealed class CatCenter:Form
         int k=0;
         foreach(int op in new[]{5,7,12}){selectors[op].SetBounds(l+k*(w+U(12))/3,y+U(137),(w+U(12))/3-U(10),U(44));k++;}
         Row(6,0,233);Row(2,0,298);Row(14,0,363);Row(13,0,428);
+        startup.SetBounds(l,y+U(493),half,U(65));
         Row(9,1,233);Row(8,1,298);Row(11,1,363);Row(10,1,428);Row(15,1,493);Row(21,1,558);
     }
     void PaintRail(object? sender,PaintEventArgs e){
@@ -295,7 +334,7 @@ internal sealed class CatCenter:Form
         Desk.Text(g,"Reactions",b,new(l+half+U(18),y+U(198),half,U(25)),T.Ink);
         using var note=Desk.Typeface(this,13);
         string noteText=Selection(12) switch{0=>"The cat sits, naps, then fades if enabled.\nScrolling keeps it awake a little longer.",1=>"The cat stays seated while you read.",_=>"The cat settles down after a tail swish."};
-        TextRenderer.DrawText(g,noteText,note,new Rectangle(l,y+U(518),half,U(94)),T.Muted,TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix);
+        TextRenderer.DrawText(g,noteText,note,new Rectangle(l,y+U(575),half,U(63)),T.Muted,TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix);
     }
     internal static int Check(string folder){
         Directory.CreateDirectory(folder);
@@ -306,6 +345,12 @@ internal sealed class CatCenter:Form
             form.ShowInTaskbar=false;form.Opacity=0;form.Show();
             foreach(int n in new[]{0,1,2,3,4}){
                 form.Go(n);form.PerformLayout();
+                if(n==1){
+                    form.startup.Checked=!form.startup.Checked;
+                    if(!form.startup.AutoCheck||!form.startup.Checked||form.startup.Bounds.IntersectsWith(form.switches[13].Bounds))
+                        throw new Exception("Startup control failed");
+                    if(!dark)form.startup.Checked=!form.startup.Checked;
+                }
                 if(n==3)form.sizes!.CheckControls();
                 if(n==0){form.scene.CheckMotion();form.ShowDot(dark?0x00b7d9:OptionalDot.Default);}
                 using var bmp=new Bitmap(form.ClientSize.Width,form.ClientSize.Height);

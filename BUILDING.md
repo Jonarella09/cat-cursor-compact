@@ -37,6 +37,14 @@ $latest = Get-ChildItem ./out -Directory | Sort-Object Name -Descending | Select
 
 The 25 offline checks cover update selection, migration and rollback, input, rendering, presets, painting and UI. Use an interactive Windows desktop for the rendering tests. Logs and test images go to `Checks`. A failed check returns an error. The release fixture simulates GitHub responses.
 
+## Sign-in and updates
+
+In builds with **Movement → Start with Windows**, the switch controls a single per-user Windows Run entry. It points to the quoted path of the current app and includes `--dot` when the dot is enabled. Startup applies after sign-in. Windows can separately disable the entry under Settings → Apps → Startup.
+
+Direct updates replace the app at the original path. A fresh copy in a different folder can offer to transfer the registered copy’s data and sign-in setting. Keep the original until you have verified the new one. Declining leaves the registration unchanged. Importing a coat alone does not enable startup. Saved designs and settings stay on the PC.
+
+The migration test uses a simulated Run entry, exercises both dot modes, stages a folder swap and rollback with a painted coat, and verifies relocation to a folder with spaces. For a release check, confirm the per-user entry on a Windows test account and check that the app opens after signing in.
+
 ## Website
 
 [docs/index.html](docs/index.html) runs as a static page. Its six coat previews use the 26 frames and 720 ms timing of the first trick in [CatScene.cs](src/CatScene.cs). The head icons come from [Coats.cs](src/Coats.cs). The Fraunces typeface is distributed under the [SIL Open Font License](docs/Fraunces-OFL.txt).
