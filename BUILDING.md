@@ -4,10 +4,10 @@ Use a short writable checkout path on Windows 11 x64. You need PowerShell 7.2 or
 
 ## Build inputs
 
-Download [CatCursorCompact-Offline-Setup-x64.zip](https://github.com/Jonarella09/cat-cursor-compact/releases/download/v5.0.0/CatCursorCompact-Offline-Setup-x64.zip) and leave it zipped. The build checks its SHA-256 before extraction.
+Download [CatCursor-5.0.0-Setup2-x64.zip](https://github.com/Jonarella09/cat-cursor-compact/releases/download/v5.0.0/CatCursor-5.0.0-Setup2-x64.zip) and leave it zipped. The build checks its SHA-256 before extraction. It also accepts the original unmodified 5.0.0 kit.
 
 ```
-f8db4101557221f7609eee56950a7ac6b6c0eeb9cf7b290fd94055abb8322d9d
+d5ab858f2383147f61c5b1a3fb017ecd135b70f6ee5ee5b3ea0b87b0a37c1d9d
 ```
 
 This repository contains the desktop app, updater, Coat Studio, both native programs, coat map generator and the setup scripts. It depends on the **5.0.0 kit** for the versioned Node and .NET runtimes, canvas module, original motion reference, bundled rig script, dot cursor and notices. Those dependencies are kept in the release download. The public source archive alone cannot produce a runnable cursor.
@@ -17,7 +17,7 @@ This repository contains the desktop app, updater, Coat Studio, both native prog
 Run in PowerShell from the repository root. Change the ZIP path to match your machine.
 
 ```powershell
-./build.ps1 -KitZip "$HOME/Downloads/CatCursorCompact-Offline-Setup-x64.zip"
+./build.ps1 -KitZip "$HOME/Downloads/CatCursor-5.0.0-Setup2-x64.zip"
 ```
 
 Each run creates a new folder under `out`. It compiles both C# projects and the C++ launcher and preparation window. The preparation script generates the frame banks, rigs, paint coordinates and coat maps, verifies the 392 prepared files and tests the launcher with `--check`. It leaves the desktop cursor alone.

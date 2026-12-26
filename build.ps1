@@ -8,9 +8,12 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $zip = (Resolve-Path -LiteralPath $KitZip).Path
-$expected = 'f8db4101557221f7609eee56950a7ac6b6c0eeb9cf7b290fd94055abb8322d9d'
-if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) {
-    throw 'Supply the unmodified CatCursorCompact-Offline-Setup-x64.zip from v5.0.0.'
+$expected = @(
+    'd5ab858f2383147f61c5b1a3fb017ecd135b70f6ee5ee5b3ea0b87b0a37c1d9d' # Setup 2
+    'f8db4101557221f7609eee56950a7ac6b6c0eeb9cf7b290fd94055abb8322d9d' # Original 5.0.0
+)
+if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -notin $expected) {
+    throw 'Supply an unmodified offline setup ZIP from v5.0.0.'
 }
 if ($ReuseApp) {
     if ($KitOnly) { throw 'Use either -ReuseApp or -KitOnly.' }

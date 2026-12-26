@@ -4,7 +4,9 @@
 
 A little cat follows the pointer, reaches for clicks and settles down when you stop moving. Pick one of 17 coats, paint your own in Coat Studio or switch back to the Windows cursor in selected apps.
 
-[**Download the Windows ZIP**](https://github.com/Jonarella09/cat-cursor-compact/releases/download/v5.0.0/CatCursorCompact-Offline-Setup-x64.zip) · [Try the coat preview](https://jonarella09.github.io/cat-cursor-compact/) · [Release notes](https://github.com/Jonarella09/cat-cursor-compact/releases/tag/v5.0.0) · [Build from source](BUILDING.md)
+[**Download for Windows · Setup 2**](https://github.com/Jonarella09/cat-cursor-compact/releases/download/v5.0.0/CatCursor-5.0.0-Setup2-x64.zip) · [Try the coat preview](https://jonarella09.github.io/cat-cursor-compact/) · [Release notes](https://github.com/Jonarella09/cat-cursor-compact/releases/tag/v5.0.0) · [Build from source](BUILDING.md)
+
+**Setup 2 fixes a problem with long folder paths.** If you already run 5.0.0, you’re up to date. If installation stopped, extract the new ZIP to a fresh folder. Choose **Open log** on the error screen for details.
 
 ## New in 5.0.0
 
@@ -13,8 +15,8 @@ A little cat follows the pointer, reaches for clicks and settles down when you s
 
 ## Install
 
-1. Download **CatCursorCompact-Offline-Setup-x64.zip** (95.6 MB). The Windows executables are unsigned. Check the SHA-256 digest against the release notes.
-2. Choose **Extract All** and use a new writable folder with at least 3 GB free. The kit builds the animation data locally.
+1. Download **CatCursor-5.0.0-Setup2-x64.zip** (95.6 MB). The Windows executables are unsigned. Check the SHA-256 digest against the release notes.
+2. Choose **Extract All** and use a new writable folder. We recommend 3 GB free on that drive. The kit builds the animation data locally.
 3. Run **Prepare Cat Cursor.exe**, select **Start** and let it finish verifying the files.
 4. Exit any previous copy from the tray. In **Cat Cursor Compact**, open **Cat Cursor with dot.exe**. To keep the Windows pointer, open **App/CatCursorCompact.exe**.
 
@@ -31,6 +33,6 @@ Automatic checks contact GitHub for stable major releases. You can turn them off
 
 ## Source
 
-The [Windows app](src), [launchers](launcher), [setup window](window), [coat map generator](maps), [preparation scripts](setup) and [website](docs) are here. The [v5.0.0 tag](https://github.com/Jonarella09/cat-cursor-compact/tree/v5.0.0) matches this release. Building also requires its Windows setup ZIP for runtime and animation dependencies.
+The [Windows app](src), [launchers](launcher), [setup window](window), [coat map generator](maps), [preparation scripts](setup) and [website](docs) are here. The [Setup 2 tag](https://github.com/Jonarella09/cat-cursor-compact/tree/v5.0.0-setup.2) includes the updated installer for 5.0.0. Building also requires its Windows setup ZIP for runtime and animation dependencies.
 
 Original cat and motion reference by [@bitan_builds](https://cat-cursor-xi.vercel.app/#play). See the offline kit for third-party notices.
