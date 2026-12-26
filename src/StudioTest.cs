@@ -32,6 +32,7 @@ internal static class StudioTest
                 Draw(studio,Point.Empty);
                 bmp.Save(Path.Combine(folder,name+".png"),ImageFormat.Png);
             }
+            studio.CheckChoiceMenus(folder);
             var normal=studio.ClientSize;
             CatTheme.Preview(false);
             studio.ShowSample(Coat.Snowdrop,true);Capture("Snowdrop");
@@ -100,6 +101,60 @@ internal static class StudioTest
 
 internal sealed partial class CoatStudio
 {
+    internal void CheckChoiceMenus(string folder){
+        void Check(bool ok,string msg){if(!ok)throw new InvalidOperationException(msg);}
+        var original=design;
+        var custom=Pattern.Default(Coat.Tora) with{Ink=[0x003311,0xceacdd,0x7e5670,0xffdc0a,0x2d1000]};
+        void Inspect(ContextMenuStrip menu,string name,Pattern[]? choices=null){
+            using(menu){
+                var before=design;
+                int depth=undo.Count;
+                CatTheme.Menu(menu);
+                menu.Size=menu.GetPreferredSize(Size.Empty);
+                menu.PerformLayout();
+                using var bmp=new Bitmap(menu.Width,menu.Height);
+                menu.DrawToBitmap(bmp,new Rectangle(Point.Empty,bmp.Size));
+                bmp.Save(Path.Combine(folder,name+".png"),ImageFormat.Png);
+                Check(Same(before,design)&&depth==undo.Count,"Opening a palette changed the coat");
+                Check(menu.Items.Count==(choices?.Length??5),"Preset count changed");
+                for(int n=0;n<menu.Items.Count;n++){
+                    var item=(InkMenuItem)menu.Items[n];
+                    Check(item.AccessibleName!=null&&item.AccessibleDescription!=null,"Missing palette description");
+                    var first=item.Chip(0);
+                    Check(first.Top>=1&&first.Left>=TextRenderer.MeasureText(item.AccessibleName,menu.Font).Width+D(InkMenuItem.LabelLeft),
+                        $"Clipped preset {item.AccessibleName} {item.Bounds} {first}");
+                    item.PerformClick();
+                    if(choices!=null)Check(Same(design,choices[n]),"Template mismatch "+item.Text);
+                    Check(ReferenceEquals(design.Marks,before.Marks)||item.Text=="My cat"||Same(before,design),"Strokes changed");
+                    for(int i=0;i<5;i++){
+                        var r=item.Chip(i);
+                        var x=item.Bounds.X+(int)(r.X+r.Width/2);
+                        var y=item.Bounds.Y+(int)(r.Y+r.Height/2);
+                        Check(x>=0&&x<bmp.Width,"Swatch outside menu");
+                        if(y>=0&&y<bmp.Height&&item.Placement==ToolStripItemPlacement.Main)
+                            Check(chips[i].Swatch is Color expected&&bmp.GetPixel(x,y).ToArgb()==expected.ToArgb(),
+                                $"{item.Text} chip {i} at {x},{y} differs from editor");
+                        Check(item.AccessibleDescription!.Contains("#"+design.Ink[i].ToString("X6")),"Missing RGB");
+                    }
+                    if(undo.Count>depth)History(false);
+                    Check(Same(before,design)&&depth==undo.Count,"Preset undo failed");
+                }
+            }
+        }
+        foreach(bool dark in new[]{false,true}){
+            CatTheme.Preview(dark);
+            string mode=dark?"Dark":"Light";
+            Inspect(TemplateChoices(custom),"CoatPatterns"+mode,
+                [custom,..Coats.All.Select(Pattern.Default),new(Coat.Tuxedo,[0x85604b,0x85604b,0x453029,0xffcf6c,0xfff9f2],[])]);
+            Inspect(PaletteChoices(),"Palettes"+mode);
+        }
+        Blank();
+        Inspect(PaletteChoices(),"PlainPalettes");
+        History(false);
+        Check(Same(original,design)&&!changed,"Preview left an edit behind");
+        redo.Clear();UpdateDesign();CatTheme.Refresh();
+        Console.WriteLine("Pattern and palette menu swatches match the editor, including custom and plain coats.");
+    }
     internal void CheckFilled(Action fill,Action under){
         void Check(bool ok,string note){if(!ok)throw new InvalidOperationException(note);}
         var a=design;

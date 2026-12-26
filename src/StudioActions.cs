@@ -41,32 +41,63 @@ internal sealed partial class CoatStudio
             var item=new ToolStripMenuItem(row.name.Replace("&","&&")){Checked=row.selected,Padding=new Padding(4,5,10,5)};
             item.Click+=(_,_)=>row.run();menu.Items.Add(item);
         }
+        ShowMenu(control,menu);
+    }
+    void ShowMenu(Control control,ContextMenuStrip menu){
         CatTheme.Menu(menu);
         menu.Closed+=(_,_)=>{if(!IsDisposed&&IsHandleCreated)BeginInvoke(menu.Dispose);};
         menu.Show(control,0,control.Height);
     }
-    void ChooseTemplate(){
-        var rows=new List<(string,Action,bool)>();
-        if(File.Exists(Pattern.Location))rows.Add(("My cat",()=>Edit(Pattern.Load()),Same(design,Pattern.Load())));
-        foreach(var id in Coats.All){
-            rows.Add((Coats.For(id).Name,()=>Edit(Pattern.Default(id) with{Marks=design.Marks}),!Plain(design)&&id==design.Base));
+
+    // One immutable choice supplies both the swatches and the edit. Opening a
+    // menu never swaps the preview, loads an atlas or changes undo history.
+    void AddChoice(ContextMenuStrip menu,string name,Pattern choice,bool selected){
+        var item=new InkMenuItem(name,choice,selected,DeviceDpi);
+        item.Click+=(_,_)=>Edit(choice);
+        menu.Items.Add(item);
+    }
+    ContextMenuStrip FinishChoices(ContextMenuStrip menu){
+        int label=menu.Items.Cast<ToolStripItem>().Max(item=>TextRenderer.MeasureText(item.AccessibleName,Font).Width);
+        int width=Math.Max(D(280),label+D(InkMenuItem.LabelLeft+InkMenuItem.ColumnWidth));
+        int height=Math.Max(D(34),Font.Height+D(14));
+        // WinForms measures menu items by their label and checkmark alone.
+        // Reserve the column on both the dropdown and each clickable row.
+        menu.SuspendLayout();
+        menu.MinimumSize=new Size(width+D(2),0);
+        foreach(ToolStripItem item in menu.Items){
+            item.AutoSize=false;
+            item.Size=new Size(width,height);
         }
-        rows.Add(("Plain coat",()=>Edit(new(Coat.Tuxedo,[0x85604b,0x85604b,0x453029,0xffcf6c,0xfff9f2],design.Marks)),Plain(design)));
-        MenuUnder(select,rows.ToArray());
+        menu.ResumeLayout();
+        return menu;
+    }
+    ContextMenuStrip NewChoices()=>new(){Font=Font,ShowImageMargin=false,ShowCheckMargin=true};
+    void ChooseTemplate()=>ShowMenu(select,TemplateChoices(File.Exists(Pattern.Location)?Pattern.Load():null));
+    ContextMenuStrip TemplateChoices(Pattern? custom){
+        var menu=NewChoices();
+        bool mine=custom!=null&&Same(design,custom);
+        if(custom!=null)AddChoice(menu,"My cat",custom,mine);
+        foreach(var id in Coats.All){
+            var choice=Pattern.Default(id) with{Marks=design.Marks};
+            AddChoice(menu,Coats.For(id).Name,choice,!mine&&!Plain(design)&&id==design.Base);
+        }
+        AddChoice(menu,"Plain coat",new(Coat.Tuxedo,[0x85604b,0x85604b,0x453029,0xffcf6c,0xfff9f2],design.Marks),!mine&&Plain(design));
+        return FinishChoices(menu);
     }
     void Blank()=>Edit(new(Coat.Tuxedo,[0xfff2d9,0xfff2d9,0x453029,0x5fbeac,0x554656],[]));
-    void Palettes(){
-        var rows=new List<(string,Action,bool)>();
+    void Palettes()=>ShowMenu(palette,PaletteChoices());
+    ContextMenuStrip PaletteChoices(){
+        var menu=NewChoices();
         void Add(string name,params int[] ink){
             if(Plain(design))ink[1]=ink[0];
-            rows.Add((name,()=>Edit(design with{Ink=ink}),ink.SequenceEqual(design.Ink)));
+            AddChoice(menu,name,design with{Ink=ink},ink.AsSpan().SequenceEqual(design.Ink));
         }
         Add("Peaches & cream",0xffd2a5,0xfff3d7,0xf28360,0xa6efde,0x593735);
         Add("Blueberry milk",0x9598db,0xfaf2e7,0x524683,0xffcf74,0x312745);
         Add("Mint chocolate",0x98dab1,0x4f3638,0xefe6af,0xffcd7e,0x302433);
         Add("Rose tea",0xf2a8b7,0xffedd9,0x954251,0x97ecbe,0x58253b);
         Add("Night sky",0x363353,0xc2c1e7,0x8081cf,0x7ceac4,0xffe3c6);
-        MenuUnder(palette,rows.ToArray());
+        return FinishChoices(menu);
     }
     void Change(int index)=>ChangeUsing(index,CatColors.Choose);
     void ChangeUsing(int index,Func<IWin32Window,int,string,Action<int>?,int?> pick){

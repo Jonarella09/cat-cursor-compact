@@ -48,7 +48,8 @@ internal sealed partial class CoatStudio:Form
     static readonly int[] Colors=[0x25212c,0x764831,0xd46b3b,0xffab49,0xfff5de,0xe987a3,0x8873b6,0x4e9d96];
     static readonly string[] PatchNames=["Base","Patch","Accent","Eyes","Edge"], StripeNames=["Base","Stripe","Seam","Eyes","Edge"];
     static readonly string[] ToraNames=["Saddle","Bib","Details","Eyes","Edge"];
-    string[] Parts=>design.Base==Coat.Tora?ToraNames:design.BuiltIn?StripeNames:PatchNames;
+    static string[] PartsFor(Pattern p)=>p.Base==Coat.Tora?ToraNames:p.BuiltIn?StripeNames:PatchNames;
+    string[] Parts=>PartsFor(design);
     internal static int Open(nint owner){
         Application.EnableVisualStyles();
         using var single=new Mutex(true,@"Local\CatCursorStudio_68F90817",out var first);

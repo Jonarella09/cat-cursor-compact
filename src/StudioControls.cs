@@ -65,6 +65,60 @@ internal static class StudioArt
     }
 }
 
+internal sealed partial class CoatStudio
+{
+    // Keep native menu semantics, focus and keyboard navigation.
+    // The extra column is painted only while the menu is open.
+    sealed class InkMenuItem : ToolStripMenuItem
+    {
+        const int Diameter=18, Step=23, Inset=12;
+        internal const int LabelLeft=34, ColumnWidth=Inset*2+4*Step+Diameter;
+        readonly int[] colors;
+        readonly float scale;
+
+        internal InkMenuItem(string name,Pattern choice,bool selected,int dpi)
+            :base(name.Replace("&","&&")){
+            scale=dpi/96f;
+            Padding=Padding.Empty;
+            Checked=selected;
+            colors=choice.Ink;
+            AccessibleName=name;
+            var parts=PartsFor(choice);
+            AccessibleDescription=string.Join(", ",colors.Select((rgb,i)=>parts[i]+" #"+rgb.ToString("X6")));
+        }
+
+        internal RectangleF Chip(int i){
+            float d=Diameter*scale;
+            return new(Width-(Inset+Diameter+(4-i)*Step)*scale,(Height-d)*.5f,d,d);
+        }
+
+        protected override void OnPaint(PaintEventArgs e){
+            var g=e.Graphics;
+            var state=g.Save();
+            Owner!.Renderer.DrawMenuItemBackground(new(g,this));
+            // WinForms positions the label for its default item height. Center
+            // all three columns on the actual row, including at larger DPI.
+            int left=(int)Math.Round(LabelLeft*scale);
+            var text=new Rectangle(left,0,Width-left-(int)Math.Round(ColumnWidth*scale),Height);
+            Color foreground=Selected?(Contrast?AccentInk:Accent):Ink;
+            TextRenderer.DrawText(g,AccessibleName,Font,text,foreground,TextFormatFlags.SingleLine|
+                TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPadding);
+            g.SmoothingMode=SmoothingMode.AntiAlias;
+            if(Checked)StudioArt.Icon(g,StudioIcon.Check,17*scale,Height/2f,20*scale,Contrast?foreground:Accent);
+            Color line=Contrast?foreground:Color.FromArgb(86,Ink);
+            using var border=new Pen(line,scale);
+            using var brush=new SolidBrush(Color.Empty);
+            for(int i=0;i<colors.Length;i++){
+                brush.Color=Hex(colors[i]);
+                var circle=Chip(i);
+                g.FillEllipse(brush,circle);
+                g.DrawEllipse(border,circle);
+            }
+            g.Restore(state);
+        }
+    }
+}
+
 internal sealed class StudioButton:Button
 {
     internal StudioIcon Symbol;
