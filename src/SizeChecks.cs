@@ -62,9 +62,9 @@ internal static class ReleaseChecks{
             ReleaseWatch Make()=>new(tray,item,()=>true,message=>throw new Exception(message),store,
                 uri=>{target=uri;opened++;},tag=>notices++);
             var release=ReleaseProbe.Decode(ReleaseProbe.Encode(candidate))!;
-            const string expected="https://github.com/Jonarella09/cat-cursor-compact/releases/download/v5.0.0/Cat.Cursor.Compact.Offline.Setup.x64.zip";
+            const string expected="https://github.com/Jonarella09/cat-cursor-compact/releases/download/v6.0.0/Cat.Cursor.Compact.Offline.Setup.x64.zip";
             if(ReleaseProbe.Decode("none")!=null)throw new Exception("Expected empty channel");
-            foreach(var bad in new[]{"v2.0.0|Cat.zip","v3.0.0|Cat.zip","v4.0.0|Cat.zip","v5.4.0|Cat.zip","v5.0.0|../../Cat.zip","v5.0.0|Cat.exe","v5.0.0|https://invalid.test/a.zip","v5.0.0|Cat.zip?x=1"}){
+            foreach(var bad in new[]{"v2.0.0|Cat.zip","v3.0.0|Cat.zip","v4.0.0|Cat.zip","v5.0.0|Cat.zip","v6.4.0|Cat.zip","v6.0.0|../../Cat.zip","v6.0.0|Cat.exe","v6.0.0|https://invalid.test/a.zip","v6.0.0|Cat.zip?x=1"}){
                 try{ReleaseProbe.Decode(bad);throw new Exception("Unsafe result accepted");}catch(InvalidDataException){}
             }
             using(var watch=Make()){
@@ -82,10 +82,10 @@ internal static class ReleaseChecks{
                 restarted.Start();restarted.Accept(release);
                 if(notices!=1||!item.Available)throw new Exception("Duplicate after restart");
                 store.Enable(false);restarted.ReloadPreference();
-                var v6=release with{Number=6,Tag="v6.0.0"};
-                restarted.Accept(v6);
+                var later=release with{Number=7,Tag="v7.0.0"};
+                restarted.Accept(later);
                 if(notices!=1||item.Available)throw new Exception("Disabled alert");
-                store.Enable(true);restarted.ReloadPreference();restarted.Accept(v6);
+                store.Enable(true);restarted.ReloadPreference();restarted.Accept(later);
                 restarted.ClearClick();restarted.Clicked(null,EventArgs.Empty);
                 if(notices!=2||opened!=2)throw new Exception("Warning click routed to download");
                 restarted.Accept(null);
@@ -103,16 +103,16 @@ internal static class ReleaseChecks{
             if(message.RequestUri!.AbsoluteUri!="https://api.github.com/repos/owner/cat/releases?per_page=100&page=1")throw new Exception("Invalid endpoint");
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent("""
             [
-             {"tag_name":"v4.0.0","prerelease":false,"draft":false,"assets":[{"name":"CatCursorCompact-Offline-Setup-x64.zip","size":95576178,"state":"uploaded"}]},
-             {"tag_name":"v5.0.0","prerelease":false,"draft":false,"assets":[
+             {"tag_name":"v5.0.0","prerelease":false,"draft":false,"assets":[{"name":"CatCursorCompact-Offline-Setup-x64.zip","size":95576178,"state":"uploaded"}]},
+             {"tag_name":"v6.0.0","prerelease":false,"draft":false,"assets":[
                 {"name":"CatCursorCompact-win-x64.zip","size":32,"state":"uploaded"},
                 {"name":"Cat.Cursor.Compact.Offline.Setup.x64.zip","size":23,"state":"uploaded","browser_download_url":"https://invalid.test/no"},
                 {"name":"../invalid.zip","state":"uploaded","size":2}]},
              {"tag_name":"v9.0.0-rc.1","prerelease":false,"draft":false,"assets":[]},
-             {"tag_name":"v6.0.0","prerelease":true,"draft":false,"assets":[]},
-             {"tag_name":"v7.0.0","prerelease":false,"draft":true,"assets":[]},
-             {"tag_name":"v4.1.0","prerelease":false,"draft":false,"assets":[]},
-             {"tag_name":"v5.0.1","prerelease":false,"draft":false,"assets":[]}
+             {"tag_name":"v7.0.0","prerelease":true,"draft":false,"assets":[]},
+             {"tag_name":"v8.0.0","prerelease":false,"draft":true,"assets":[]},
+             {"tag_name":"v5.1.0","prerelease":false,"draft":false,"assets":[]},
+             {"tag_name":"v6.0.1","prerelease":false,"draft":false,"assets":[]}
             ]
             """)});
         }
@@ -122,7 +122,7 @@ internal static class ReleaseChecks{
         foreach(string s in new[]{"owner/..","repo","/user/name","https://github.com.evil.test/u/n","u/r?x=7","u/%2F","http://github.com/u/n","u/repo/path"})
             if(MajorRelease.Repository(s)!=null)throw new Exception(s);
         var next=MajorRelease.Check("owner/cat",default,new Fixture()).GetAwaiter().GetResult();
-        if(next?.Download?.AbsoluteUri!="https://github.com/owner/cat/releases/download/v5.0.0/Cat.Cursor.Compact.Offline.Setup.x64.zip")throw new Exception("Unexpected candidate");
+        if(next?.Download?.AbsoluteUri!="https://github.com/owner/cat/releases/download/v6.0.0/Cat.Cursor.Compact.Offline.Setup.x64.zip")throw new Exception("Unexpected candidate");
         using var json=JsonDocument.Parse("""[{"tag_name":"3.0.0","draft":false,"prerelease":false,"assets":[]}]""");
         if(MajorRelease.Find(json.RootElement,"owner/cat",3)!=null||MajorRelease.Find(json.RootElement,"owner/cat",2) is not {Download:null,Number:3})throw new Exception("Already up to date / missing assets");
         if(MajorRelease.Find(json.RootElement,"owner/cat",2,needZip:true)!=null)throw new Exception("Unready major alert");

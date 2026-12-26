@@ -57,15 +57,15 @@
  ],
  "App/CatCursorCompact.deps.json": [
   32582,
-  "685c3e606461d042267a1b721d6e773bc0cb70a818d1ac970e0f80cdd8b3da11"
+  "8a0eda3de4ff207a3359c802f9caa5abb9ce4dc922f826101f99119a74cd1258"
  ],
  "App/CatCursorCompact.dll": [
-  625152,
-  "e580bca98ac43de4febdd4d6d2a0bef44a132e8ba29336840b1e50ca52663907"
+  638976,
+  "4f2b4d52888468b6205d77bf94f92f2ddfcf8d3f66513480f3e1df342d932628"
  ],
  "App/CatCursorCompact.exe": [
   191488,
-  "fc4b60a0fc1cc81c712cbf53d9dab27aa95647ec0816d68ce61f2207c40f7377"
+  "3dfb0653edbbb9e361b1ecd031245a5a9df8ba8bc38940216e82dde1edde0901"
  ],
  "App/CatCursorCompact.runtimeconfig.json": [
   529,
@@ -1541,7 +1541,7 @@
  ],
  "Cat Cursor with dot.exe": [
   154112,
-  "6a1bf7c9574caf5c482d711f04451de03cdd991f03ed0867833460d888e53420"
+  "10c6800fd9797bfbf102d38d04d8f1e46f967cbb0fb6b9ca3e09b3cbc09216b6"
  ],
  "Notices/microsoft.netcore.app.host.win-x64/LICENSE.TXT": [
   1139,
@@ -1564,7 +1564,7 @@
   "a89886665765362eb77e0f8e26602c924520041d1711b2eedc136434fe4d01ab"
  ],
  "Read me.txt": [
-  4026,
-  "1dd09a6eb150983ff988a28f75b2e7accaaa381bae1400d3192b3a05f7719d9f"
+  4493,
+  "852b582beed7afa99b53be92836d9086d3e1c79ad4b69cb52e78c92c4add9517"
  ]
 }

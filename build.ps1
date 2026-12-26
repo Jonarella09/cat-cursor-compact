@@ -8,9 +8,9 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $zip = (Resolve-Path -LiteralPath $KitZip).Path
-$expected = 'e1d8044f5d00f1c0006f0295813d237b71497edddcc793c18d0d4234480c85ab'
+$expected = 'f8db4101557221f7609eee56950a7ac6b6c0eeb9cf7b290fd94055abb8322d9d'
 if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) {
-    throw 'Supply the unmodified CatCursorCompact-Offline-Setup-x64.zip from v4.0.0.'
+    throw 'Supply the unmodified CatCursorCompact-Offline-Setup-x64.zip from v5.0.0.'
 }
 if ($ReuseApp) {
     if ($KitOnly) { throw 'Use either -ReuseApp or -KitOnly.' }
@@ -25,7 +25,9 @@ New-Item -ItemType Directory -Path $dest | Out-Null
 # The verified kit provides the exact .NET runtime, JS dependencies, reference
 # material, cursor and notices. Replace all project-owned build products.
 [System.IO.Compression.ZipFile]::ExtractToDirectory($zip, $dest)
-$manifest = Get-Content -Raw -LiteralPath "$root/setup/v400.json" | ConvertFrom-Json -AsHashtable
+Copy-Item -LiteralPath "$root/packaging/Start here.txt" -Destination $kit -Force
+Copy-Item -LiteralPath "$root/packaging/Read me.txt" -Destination $runtime -Force
+$manifest = Get-Content -Raw -LiteralPath "$root/setup/v500.json" | ConvertFrom-Json -AsHashtable
 Copy-Item "$root/setup/*" -Destination $setup -Recurse -Force
 foreach ($project in 'src/CatCursorCompact','maps/FastGenerator') {
     $name = Split-Path $project -Leaf
@@ -44,24 +46,24 @@ Copy-Item -LiteralPath "$root/window/Prepare Cat Cursor.exe" -Destination $kit -
 
 # Only update hashes for the locally built components. All generated art
 # and the rest of the runtime must still match the release byte for byte.
-$local = @('Cat Cursor with dot.exe','App/CatCursorCompact.dll','App/CatCursorCompact.exe',
+$local = @('Read me.txt','Cat Cursor with dot.exe','App/CatCursorCompact.dll','App/CatCursorCompact.exe',
            'App/CatCursorCompact.runtimeconfig.json','App/CatCursorCompact.deps.json')
 foreach ($file in $local) {
     $path = Join-Path $runtime $file
     $manifest[$file] = @((Get-Item -LiteralPath $path).Length, (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant())
 }
 $total = [long](($manifest.Values | ForEach-Object { $_[0] } | Measure-Object -Sum).Sum)
-$manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath "$setup/v400.json" -Encoding utf8NoBOM
+$manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath "$setup/v500.json" -Encoding utf8NoBOM
 $prepare = Get-Content -LiteralPath "$setup/prepare.cjs" -Raw
-$prepare.Replace('const referenceTotal=1544089107;', "const referenceTotal=$total;").Replace(
-    'matched the original 4.0.0 release.', 'matched the local build manifest.') |
+($prepare -replace 'const referenceTotal=\d+;', "const referenceTotal=$total;").Replace(
+    'matched the original 5.0.0 release.', 'matched the local build manifest.') |
     Set-Content -LiteralPath "$setup/prepare.cjs" -Encoding utf8NoBOM
 if ($KitOnly) { Write-Host "Offline kit ready in $kit"; return }
 
 if ($ReuseApp) {
     $work = Join-Path $setup 'work'
     $app = New-Item -ItemType Directory -Path "$work/stage/App" -Force
-    Set-Content -LiteralPath "$work/kit-version" -Value '4.0.0-1' -Encoding utf8NoBOM -NoNewline
+    Set-Content -LiteralPath "$work/kit-version" -Value '5.0.0-1' -Encoding utf8NoBOM -NoNewline
     foreach ($entry in $manifest.Keys) {
         if ($entry -notmatch '^App/[^/]+\.(frames|rig)$') { continue }
         $path = Join-Path $ReuseApp $entry.Substring(4)

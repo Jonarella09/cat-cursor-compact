@@ -1,7 +1,7 @@
 1 ICON "Cat.ico"
 1 VERSIONINFO
- FILEVERSION 4,0,0,0
- PRODUCTVERSION 4,0,0,0
+ FILEVERSION 5,0,0,0
+ PRODUCTVERSION 5,0,0,0
  FILEOS 0x40004L
  FILETYPE 1
 BEGIN
@@ -9,10 +9,10 @@ BEGIN
  BEGIN
   BLOCK "040904b0"
   BEGIN
-   VALUE "FileDescription", "Cat Cursor Compact 4.0.0 Direct with dot\0"
+   VALUE "FileDescription", "Cat Cursor Compact 5.0.0 Direct with dot\0"
    VALUE "ProductName", "Cat Cursor Compact\0"
-   VALUE "ProductVersion", "4.0.0\0"
-   VALUE "FileVersion", "4.0.0\0"
+   VALUE "ProductVersion", "5.0.0\0"
+   VALUE "FileVersion", "5.0.0\0"
   END
  END
  BLOCK "VarFileInfo"

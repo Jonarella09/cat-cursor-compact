@@ -1,0 +1,48 @@
+Cat Cursor Compact 5.0.0 Direct
+Offline preparation kit for Windows 11 x64
+Preview colors in Coat Studio and choose Start with Windows in Movement.
+
+1. Extract the entire archive to a new writable folder on a local drive.
+   Keep the extracted folder separate from any copy you already use.
+   Allow 3 GB free for the animation files and temporary work.
+
+2. Open Prepare Cat Cursor.exe and click Start. The first setup takes
+   several minutes. It works offline. You can stop and retry in the same
+   folder. Leave the Setup folder beside the preparation program.
+
+3. When the check finishes, click Open folder. Keep the new folder
+   named Cat Cursor Compact. Open Cat Cursor with dot.exe inside it.
+   To keep the Windows arrow, open App\CatCursorCompact.exe instead.
+   If another copy is running, exit it from the tray first.
+
+Already using Direct? Use Updates > Check now > Update now in your old
+copy to transfer settings and keep the old folder for rollback.
+
+For a ZIP upgrade, keep your old folder. Accept the transfer prompt
+if offered. Check your coat, settings and Movement > Start with Windows.
+To import a design yourself, choose Updates > Import coat, then open
+App\My cat.json from your old copy.
+
+For future starts, open the app directly in Cat Cursor Compact.
+You can move that whole folder to another writable location. After it
+has been moved out, the preparation kit is no longer needed. Enable
+Start with Windows from the folder you plan to keep.
+
+The kit recreates the 5.0.0 portable folder. Installed size
+is about 1.54 GB. Your preferences, custom coats and exclusions stay
+with your old copy until you explicitly transfer them. No installer
+service, startup registration, system runtime or download is required.
+
+If setup stops, see Setup\setup.log. Extracting to a new, short folder
+path can help with incomplete copies and path length problems. A file
+mismatch stops setup so a different result is never presented as 5.0.0.
+If it repeats on your PC, keep your previous installation and check the setup log.
+
+The Windows executables are unsigned. Check the ZIP checksum on GitHub.
+Keep Windows security protections enabled. Do not run an untrusted copy.
+The original cat and motion reference are by @bitan_builds at
+https://cat-cursor-xi.vercel.app/#play
+Public redistribution permission remains unconfirmed.
+Preparation tool credits are in Setup\Notices. Runtime notices are
+included with Cat Cursor Compact.
+

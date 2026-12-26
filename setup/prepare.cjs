@@ -1,5 +1,5 @@
 'use strict';
-// All work stays in the extracted kit. The installed app is the original 4.0.0,
+// All work stays in the extracted kit. The installed app is the original 5.0.0,
 // including its executable, presets, material maps, runtime and launchers.
 const fs=require('node:fs'), path=require('node:path'), os=require('node:os');
 const {spawn}=require('node:child_process'), crypto=require('node:crypto');
@@ -7,9 +7,9 @@ const {schedule,stabilize}=require('./schedule.cjs');
 const root=__dirname, home=path.dirname(root), join=path.join;
 const target=join(home,'Cat Cursor Compact'), work=join(root,'work');
 const stage=join(work,'stage'), app=join(stage,'App');
-const reference=JSON.parse(fs.readFileSync(join(root,'v400.json'),'utf8').replace(/^\uFEFF/,''));
+const reference=JSON.parse(fs.readFileSync(join(root,'v500.json'),'utf8').replace(/^\uFEFF/,''));
 const records=Object.keys(reference);
-const referenceTotal=1544089107;
+const referenceTotal=1544103398;
 const jobs=schedule();
 const bytes=records.reduce((sum,item)=>sum+reference[item][0],0);
 const size=jobs.reduce((count,job)=>count+job.weight,0);
@@ -56,10 +56,10 @@ function node(script,args,tag){return run(process.execPath,[join(work,script),..
 function assemble(){
   if(!fs.existsSync(work)){
     fs.mkdirSync(work);
-    fs.writeFileSync(join(work,'kit-version'),'4.0.0-1',{flag:'wx'});
+    fs.writeFileSync(join(work,'kit-version'),'5.0.0-1',{flag:'wx'});
   }
   mkdir(work);
-  check(regular(join(work,'kit-version'))&&fs.readFileSync(join(work,'kit-version'),'utf8')==='4.0.0-1','Please extract to a fresh folder.');
+  check(regular(join(work,'kit-version'))&&fs.readFileSync(join(work,'kit-version'),'utf8')==='5.0.0-1','Please extract to a fresh folder.');
   mkdir(stage);mkdir(app);
   // Copy only the recipes. Generated data stays separate from the source kit.
   const dirs=['action-art','brake-art','drag26','extra-art','gait-art','gaze24','idle-art','reading24','stretch27','sit26','rc32','rc34','reference'];
@@ -76,7 +76,7 @@ function assemble(){
   regular(join(work,'build-rig.cjs'));
   fs.copyFileSync(join(root,'build-rig.cjs'),join(work,'build-rig.cjs'));
   mkdir(join(work,'rc34','stage'));mkdir(join(work,'rc34','stage','App'));
-  // Only known 4.0.0 runtime files can enter the final folder.
+  // Only known 5.0.0 runtime files can enter the final folder.
   for(const item of records){
     if(/\.(rig|bin|frames)$/.test(item))continue;
     const src=join(root,'runtime',item),dst=join(stage,item);
@@ -198,13 +198,13 @@ async function main(){
     }
   }
   check(space>2600000000,'Free more space on this drive and retry.');
-  log('4.0.0 offline preparation started '+new Date().toISOString());
+  log('5.0.0 offline preparation started '+new Date().toISOString());
   update(1,'Checking the offline setup files');
   assemble();
   update(4,'Preparing movement and 3D geometry');
   await bake();
   await maps();
-  update(92,'Verifying the complete 4.0.0 build');
+  update(92,'Verifying the complete 5.0.0 build');
   exactContents(stage);
   update(99,'Testing the launcher without touching your cursor');
   await run(join(stage,'Cat Cursor with dot.exe'),['--check'],stage,'launcher test');
@@ -215,7 +215,7 @@ async function main(){
     const temp=join(work,'gaze24',color+'Gaze-'+i+'.raw');
     try{if(regular(temp))fs.unlinkSync(temp)}catch{}
   }
-  log('SUCCESS. All '+records.length+' files matched the original 4.0.0 release.');
+  log('SUCCESS. All '+records.length+' files matched the original 5.0.0 release.');
   update(100,'Cat Cursor Compact is ready');
 }
 main().catch(e=>{
