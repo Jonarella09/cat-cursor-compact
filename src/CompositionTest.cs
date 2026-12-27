@@ -3,6 +3,8 @@ using System.Runtime.InteropServices;
 using static System.Math;
 
 internal static class CompositionTest {
+    [DllImport("user32.dll")]static extern bool GetWindowRect(nint h,out WinRect bounds);
+    struct WinRect{public int Left,Top,Right,Bottom;}
     [DllImport("user32.dll")] static extern nint WindowFromPoint(Point p);
     [DllImport("user32.dll")] static extern nint GetForegroundWindow();
     [DllImport("user32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
@@ -91,6 +93,22 @@ internal static class CompositionTest {
             if(!pass)throw new InvalidOperationException("Underlying targets changed during each test.");
             if(saved!=host.Uploads)throw new InvalidOperationException("Position change triggered an upload.");
             host.Hide();
+            // Cross both edges repeatedly. Only already-offscreen pixels may
+            // lie outside the host, including on negative-origin displays.
+            foreach(var screen in Screen.AllScreens){
+                var d=screen.Bounds;
+                foreach(int yy in new[]{d.Top,d.Bottom-1,d.Top+d.Height/2,d.Top,d.Bottom-1})
+                foreach(int xx in new[]{d.Left,d.Right-1}){
+                    frame.Present(0,new Point(xx,yy),other,host);
+                    if(!GetWindowRect(host.Handle,out var rr))throw new Exception("Missing composition target.");
+                    var bounds=Rectangle.FromLTRB(rr.Left,rr.Top,rr.Right,rr.Bottom);
+                    if(Screen.AllScreens.Any(s=>bounds.Contains(s.Bounds)))throw new Exception("Overlay covers an entire display.");
+                    var onscreen=Rectangle.Intersect(new Rectangle(host.Position,frame.PresentedSize),d);
+                    if(onscreen.Width>0&&onscreen.Height>0&&!bounds.Contains(onscreen))throw new Exception("Clipped sprite at monitor edge.");
+                    if(saved!=host.Uploads)throw new Exception("Moving across display edges required a new upload.");
+                }
+            }
+            Console.WriteLine("Monitor edge placement and non-full-screen bounds passed.");
             Console.WriteLine($"Opaque and empty hit tests passed, foreground unchanged {same}, no upload on translation.");
         }
         host.Dispose();

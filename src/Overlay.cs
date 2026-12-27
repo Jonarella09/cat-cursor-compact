@@ -36,7 +36,7 @@ internal sealed class Overlay : NativeWindow, IDisposable
                 catch(Exception e){PresentationFailures++;Failed?.Invoke(e.Message);return;}
             }
         }
-        if(visible)ShowWindow(compositor?.Handle??Handle,0);
+        if(visible)HideOverlay(compositor?.Handle??Handle);
         visible=false;
         compositor?.Dispose();compositor=next;
         menus.Retarget(compositor?.Handle??Handle);
@@ -135,7 +135,7 @@ internal sealed class Overlay : NativeWindow, IDisposable
     }
     void HideCat()
     {
-        if(visible) ShowWindow(compositor?.Handle??Handle,0);
+        if(visible)HideOverlay(compositor?.Handle??Handle);
         visible=false;
         Surprises.Cancel();surface?.ResetHiddenViewport();
         Cat.Reset();
@@ -367,7 +367,7 @@ internal sealed class Overlay : NativeWindow, IDisposable
         last=p;
         if(!visible){
             // HWND_TOPMOST, SWP_SHOWWINDOW | SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE.
-            if(!SetWindowPos(Handle,-1,0,0,0,0,0x53))throw new Win32Exception();
+            if(!SetWindowPos(Handle,-1,0,0,0,0,0x253))throw new Win32Exception();
             visible=true;
         }
         if(Cat.Playing)activity=now;

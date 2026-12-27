@@ -1,4 +1,4 @@
-Cat Cursor Compact 5.0.0 Direct
+Cat Cursor Compact 5.0.1 Direct
 Offline preparation kit for Windows 11 x64 (Setup 2)
 Preview colors in Coat Studio and choose Start with Windows in Movement.
 
@@ -29,7 +29,7 @@ You can move that whole folder to another writable location. After it
 has been moved out, the preparation kit is no longer needed. Enable
 Start with Windows from the folder you plan to keep.
 
-The kit recreates the 5.0.0 portable folder. Installed size
+The kit recreates the 5.0.1 portable folder. Installed size
 is about 1.54 GB. Your preferences, custom coats and exclusions stay
 with your old copy until you explicitly transfer them. No installer
 service, startup registration, system runtime or download is required.

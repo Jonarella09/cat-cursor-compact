@@ -59,6 +59,13 @@ internal static unsafe class Native
     [DllImport("user32.dll", SetLastError=true)] internal static extern bool PostMessageW(nint hwnd,int message,nint wp,nint lp);
     [DllImport("user32.dll", SetLastError=true)] internal static extern bool SetWindowPos(nint hwnd,nint after,int x,int y,int w,int h,uint flags);
     [DllImport("user32.dll")] internal static extern bool ShowWindow(nint hwnd,int command);
+    // A typing app can hide the pointer several times a second. Do not ask
+    // Windows to activate a replacement window or change the stacking order.
+    internal static bool HideOverlay(nint hwnd)
+    {
+        const int hide=0x80, noActivate=0x10, noZOrder=4, noOwnerZOrder=0x200, keepBounds=3;
+        return SetWindowPos(hwnd,0,0,0,0,0,hide|noActivate|noZOrder|noOwnerZOrder|keepBounds);
+    }
     [DllImport("user32.dll", SetLastError=true)] internal static extern bool UpdateLayeredWindow(nint hwnd,nint targetDC,ref Point dst,ref Size size,nint dc,ref Point src,uint key,ref uint blend,uint flags);
     [DllImport("gdi32.dll", SetLastError=true)] internal static extern nint CreateCompatibleDC(nint source);
     [DllImport("gdi32.dll", SetLastError=true)] internal static extern nint CreateDIBSection(nint dc,ref BitmapInfo header,uint usage,out nint data,nint section,uint offset);

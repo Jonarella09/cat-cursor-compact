@@ -1,5 +1,5 @@
 'use strict';
-// All work stays in the extracted kit. The installed app is the original 5.0.0,
+// All work stays in the extracted kit. The installed app is the 5.0.1 build,
 // including its executable, presets, material maps, runtime and launchers.
 const fs=require('node:fs'), path=require('node:path'), os=require('node:os');
 const {spawn}=require('node:child_process'), crypto=require('node:crypto');
@@ -113,10 +113,10 @@ function node(script,args,tag){return run(process.execPath,[join(work,script),..
 function assemble(){
   if(!fs.existsSync(work)){
     fs.mkdirSync(work);
-    fs.writeFileSync(join(work,'kit-version'),'5.0.0-1',{flag:'wx'});
+    fs.writeFileSync(join(work,'kit-version'),'5.0.1-1',{flag:'wx'});
   }
   mkdir(work);
-  check(regular(join(work,'kit-version'))&&fs.readFileSync(join(work,'kit-version'),'utf8')==='5.0.0-1','Please extract to a fresh folder.');
+  check(regular(join(work,'kit-version'))&&fs.readFileSync(join(work,'kit-version'),'utf8')==='5.0.1-1','Please extract to a fresh folder.');
   mkdir(stage);mkdir(app);
   // Copy only the recipes. Generated data stays separate from the source kit.
   const dirs=['action-art','brake-art','drag26','extra-art','gait-art','gaze24','idle-art','reading24','stretch27','sit26','rc32','rc34','reference'];
@@ -133,7 +133,7 @@ function assemble(){
   regular(join(work,'build-rig.cjs'));
   fs.copyFileSync(join(root,'build-rig.cjs'),join(work,'build-rig.cjs'));
   mkdir(join(work,'rc34','stage'));mkdir(join(work,'rc34','stage','App'));
-  // Only known 5.0.0 runtime files can enter the final folder.
+  // Only known 5.0.1 runtime files can enter the final folder.
   for(const item of records){
     if(/\.(rig|bin|frames)$/.test(item))continue;
     const src=join(root,'runtime',item),dst=join(stage,item);
@@ -231,7 +231,7 @@ function exactContents(dir){
 }
 async function main(){
   try{regular(logfile);logging=true}catch{}
-  log('5.0.0 setup 2 started '+new Date().toISOString()+' '+process.platform+' '+os.release()+' '+process.arch+' '+process.version+' drive='+drive+' kitChars='+home.length);
+  log('5.0.1 setup 2 started '+new Date().toISOString()+' '+process.platform+' '+os.release()+' '+process.arch+' '+process.version+' drive='+drive+' kitChars='+home.length);
   process.chdir(root);
   delete process.env.NODE_PATH;delete process.env.NODE_OPTIONS;
   delete process.env.NAPI_RS_NATIVE_LIBRARY_PATH;delete process.env.NAPI_RS_FORCE_WASI;
@@ -250,7 +250,7 @@ async function main(){
   update(4,'Preparing movement and 3D geometry');
   begin('animations');await bake();
   begin('paint');await maps();
-  update(92,'Verifying the complete 5.0.0 build');
+  update(92,'Verifying the complete 5.0.1 build');
   begin('verification');exactContents(stage);
   begin('launcher');
   update(99,'Testing the launcher without touching your cursor');
@@ -262,7 +262,7 @@ async function main(){
     const temp=join(work,'gaze24',color+'Gaze-'+i+'.raw');
     try{if(regular(temp))fs.unlinkSync(temp)}catch{}
   }
-  log('SUCCESS. All '+records.length+' files matched the original 5.0.0 release.');
+  log('SUCCESS. All '+records.length+' files matched the 5.0.1 build manifest.');
   update(100,'Cat Cursor Compact is ready');
 }
 main().catch(e=>{

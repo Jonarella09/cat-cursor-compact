@@ -1,4 +1,4 @@
-Cat Cursor Compact 5.0.0 Direct
+Cat Cursor Compact 5.0.1 Direct
 Windows 11 x64   /   Stable release
 
 1. In File Explorer, use Extract All. Keep the whole folder together

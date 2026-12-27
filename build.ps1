@@ -60,14 +60,14 @@ $total = [long](($manifest.Values | ForEach-Object { $_[0] } | Measure-Object -S
 $manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath "$setup/v500.json" -Encoding utf8NoBOM
 $prepare = Get-Content -LiteralPath "$setup/prepare.cjs" -Raw
 ($prepare -replace 'const referenceTotal=\d+;', "const referenceTotal=$total;").Replace(
-    'matched the original 5.0.0 release.', 'matched the local build manifest.') |
+    'matched the 5.0.1 build manifest.', 'matched the local build manifest.') |
     Set-Content -LiteralPath "$setup/prepare.cjs" -Encoding utf8NoBOM
 if ($KitOnly) { Write-Host "Offline kit ready in $kit"; return }
 
 if ($ReuseApp) {
     $work = Join-Path $setup 'work'
     $app = New-Item -ItemType Directory -Path "$work/stage/App" -Force
-    Set-Content -LiteralPath "$work/kit-version" -Value '5.0.0-1' -Encoding utf8NoBOM -NoNewline
+    Set-Content -LiteralPath "$work/kit-version" -Value '5.0.1-1' -Encoding utf8NoBOM -NoNewline
     foreach ($entry in $manifest.Keys) {
         if ($entry -notmatch '^App/[^/]+\.(frames|rig)$') { continue }
         $path = Join-Path $ReuseApp $entry.Substring(4)

@@ -40,9 +40,15 @@ internal sealed class CompositionHost : NativeWindow, IDisposable {
         if(used){used=false;CatShutdown();}
     }
     [DllImport("user32.dll")] static extern bool ClientToScreen(nint hwnd,ref Point p);
+    const string ShellOptOut="NonRudeHWND";
+    [DllImport("user32.dll",CharSet=CharSet.Unicode,ExactSpelling=true,SetLastError=true)]
+    static extern bool SetPropW(nint hwnd,string name,nint value);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
+    static extern nint RemovePropW(nint hwnd,string name);
     nint presenter;
     bool layout=true;
     Point corner;
+    int desktopTop,desktopBottom,bandHeight;
     internal int Uploads {get;private set;}
     internal Point Position {get;private set;}
     internal CompositionHost(bool software=false,bool direct=false,bool verify=false){
@@ -50,6 +56,10 @@ internal sealed class CompositionHost : NativeWindow, IDisposable {
         try{
             CreateHandle(new CreateParams{Caption="Cat Cursor visual",Style=unchecked((int)0x80000000),
                 ExStyle=0x082800A8,Width=1,Height=1});
+            // Tell the Shell before sizing or showing this HWND. Otherwise a
+            // transparent, desktop-sized target can trigger full-screen rules.
+            // Throwing here lets callers fall back to the small layered window.
+            if(!SetPropW(Handle,ShellOptOut,1))throw new Win32Exception();
             Arrange();
             int flags=(software?1:0)|(verify&&direct?2:0);
             int hr=direct?Direct.CatCreate26(Handle,out presenter,flags):CatCreate26(Handle,out presenter,flags);
@@ -67,17 +77,32 @@ internal sealed class CompositionHost : NativeWindow, IDisposable {
         base.WndProc(ref m);
     }
     void Arrange(){
-        // Avoid a window exactly matching the desktop. Put its border outside
-        // rather than clipping the outermost pixels on a negative-origin monitor.
-        int x=GetSystemMetrics(76)-1,y=GetSystemMetrics(77)-1;
-        if(!SetWindowPos(Handle,-1,x,y,GetSystemMetrics(78)+2,GetSystemMetrics(79)+2,0x210))
+        // Some Shell transitions still classify a tagged, monitor-sized HWND
+        // as full screen. Keep the client shorter than every physical display.
+        desktopTop=GetSystemMetrics(77)-1;
+        desktopBottom=desktopTop+GetSystemMetrics(79)+2;
+        bandHeight=Screen.AllScreens.Min(display=>display.Bounds.Height)-16;
+        if(bandHeight<1)throw new InvalidOperationException("No usable display.");
+        Place(GetSystemMetrics(76)-1,desktopTop,GetSystemMetrics(78)+2);
+        layout=false;
+    }
+    void Place(int x,int y,int width){
+        // Never change activation, owner order or Z order during a move.
+        if(!SetWindowPos(Handle,0,x,y,width,bandHeight,width==0?0x215u:0x214u))
             throw new Win32Exception();
         corner=default;
         if(!ClientToScreen(Handle,ref corner))throw new Win32Exception();
-        layout=false;
     }
     internal void Present(nint pixels,Size size,int stride,Point position,byte alpha,Rectangle update,float fractionX=0,float fractionY=0){
         if(layout)Arrange();
+        // Leave the host stationary until the sprite would cross a band edge.
+        // Rebase in screen pixels, with a pixel of guard space for subpixel motion.
+        if((position.Y-1<corner.Y&&corner.Y>desktopTop)||
+           (position.Y+size.Height+1>corner.Y+bandHeight&&corner.Y+bandHeight<desktopBottom)){
+            if(size.Height+2>bandHeight)throw new InvalidOperationException("Sprite exceeds the display band.");
+            int center=position.Y+size.Height/2;
+            Place(corner.X,Math.Clamp(center-bandHeight/2,desktopTop,desktopBottom-bandHeight),0);
+        }
         int x=position.X-corner.X,y=position.Y-corner.Y;
         int w=size.Width,h=size.Height;
         float fx=x+fractionX,fy=y+fractionY;
@@ -96,11 +121,11 @@ internal sealed class CompositionHost : NativeWindow, IDisposable {
     internal void Show(){
         if(!SetWindowPos(Handle,-1,0,0,0,0,0x253))throw new Win32Exception();
     }
-    internal void Hide()=>ShowWindow(Handle,0);
+    internal void Hide()=>HideOverlay(Handle);
     public void Dispose(){
         if(Handle!=0)Hide();
         if(presenter!=0){if(direct)Direct.CatDestroy(presenter);else CatDestroy(presenter);presenter=0;}
-        if(Handle!=0)DestroyHandle();
+        if(Handle!=0){RemovePropW(Handle,ShellOptOut);DestroyHandle();}
     }
 }
 

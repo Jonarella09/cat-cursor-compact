@@ -234,7 +234,7 @@ LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
         background=CreateSolidBrush(contrast?GetSysColor(COLOR_WINDOW):paper);
         brand=label();version=label(SS_RIGHT);header=label();copy=label();
         phase=label(SS_ENDELLIPSIS);level=label(SS_RIGHT);footer=label();
-        text(brand,name);text(version,L"5.0.0 Direct  ·  Setup 2");
+        text(brand,name);text(version,L"5.0.1 Direct  ·  Setup 2");
         auto make=[&](int id){return CreateWindowExW(0,L"BUTTON",L"",WS_VISIBLE|WS_CHILD|WS_TABSTOP|BS_OWNERDRAW,
                                                   0,0,0,0,h,(HMENU)(INT_PTR)id,nullptr,nullptr);};
         go=make(IDOK);cancel=make(IDCANCEL);openLog=make(logId);text(openLog,L"Open log");layout();update(Intro);

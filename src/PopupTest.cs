@@ -28,27 +28,31 @@ internal static class PopupTest
     [DllImport("user32.dll")]static extern bool DestroyWindow(nint h);
     [DllImport("user32.dll")]static extern nint GetWindow(nint h,uint code);
     [DllImport("user32.dll")]static extern nint GetForegroundWindow();
+    [DllImport("user32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]static extern nint GetPropW(nint hwnd,string name);
+    [DllImport("user32.dll")]static extern bool IsWindowVisible(nint hwnd);
 
     sealed class Fixture : IDisposable
     {
         readonly string name;
         internal readonly nint Handle;
-        internal Fixture(string name,Point at,int width=180,int height=200,uint style=0x80000000)
+        readonly bool topmost;
+        internal Fixture(string name,Point at,int width=180,int height=200,uint style=0x80000000,bool topmost=true)
         {
             this.name=name;
+            this.topmost=topmost;
             WindowClass wc=new(){Name=name,Module=module,Proc=Marshal.GetFunctionPointerForDelegate(proc)};
             if(RegisterClassW(ref wc)==0)throw new Win32Exception();
             try{
                 // Match the overlay's nonactivating, transparent, layered tool window.
-                Handle=CreateWindowExW(0x08080088,name,"",style,at.X,at.Y,width,height,0,0,module,0);
+                Handle=CreateWindowExW(topmost?0x08080088u:0x08080080u,name,"",style,at.X,at.Y,width,height,0,0,module,0);
                 if(Handle==0||!SetLayeredWindowAttributes(Handle,0,0,2))throw new Win32Exception();
             }catch{Dispose();throw;}
         }
         internal void Show()
         {
-            if(!Native.SetWindowPos(Handle,-1,0,0,0,0,0x253))throw new Win32Exception();
+            if(!Native.SetWindowPos(Handle,topmost?-1:0,0,0,0,0,0x253))throw new Win32Exception();
         }
-        internal void Hide()=>Native.ShowWindow(Handle,0);
+        internal void Hide()=>Native.HideOverlay(Handle);
         internal bool Above(Fixture lower)
         {
             // Walk toward higher siblings. Stop even if other windows are reordered.
@@ -153,6 +157,24 @@ internal static class PopupTest
                 tip.Show();cat.Show();Thread.Sleep(60);Application.DoEvents();
                 Check(!tracker.Active(anchor,false,false,false)&&tip.Above(cat),"Yield to tooltip without shrinking");
                 tip.Hide();tracker.Reset();
+            }
+            tracker.Reset();
+            // Keep the two ordinary test windows off screen. Simulate the
+            // pointer vanishing and reappearing without sending input.
+            using(var back=new Fixture("CatCursor.Test.Back",anchor,topmost:false))
+            using(var front=new Fixture("CatCursor.Test.Front",anchor,topmost:false)){
+                back.Show();front.Show();
+                Check(front.Above(back),"Set up ordinary window order");
+                for(int pass=0;pass<2;pass++){
+                    using var host=new CompositionHost(true,true);
+                    Check(!IsWindowVisible(host.Handle)&&GetPropW(host.Handle,"NonRudeHWND")==1,"Shell opt-out before first show");
+                    for(int i=0;i<60;i++){
+                        host.Show();
+                        Check(IsWindowVisible(host.Handle)&&GetForegroundWindow()!=host.Handle&&front.Above(back),"Show without stealing focus or reordering windows");
+                        host.Hide();
+                        Check(!IsWindowVisible(host.Handle)&&GetPropW(host.Handle,"NonRudeHWND")==1&&front.Above(back),"Hide without disturbing the desktop");
+                    }
+                }
             }
             tracker.Active(anchor,false,false,false);
             var sw=System.Diagnostics.Stopwatch.StartNew();
