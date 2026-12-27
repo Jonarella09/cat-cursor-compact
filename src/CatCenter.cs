@@ -352,6 +352,7 @@ internal sealed class CatCenter:Form
                     if(!dark)form.startup.Checked=!form.startup.Checked;
                 }
                 if(n==3)form.sizes!.CheckControls();
+                if(n==4)form.releases!.PreviewResult(!dark);
                 if(n==0){form.scene.CheckMotion();form.ShowDot(dark?0x00b7d9:OptionalDot.Default);}
                 using var bmp=new Bitmap(form.ClientSize.Width,form.ClientSize.Height);
                 using var g=Graphics.FromImage(bmp);g.Clear(T.Paper);

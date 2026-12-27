@@ -257,6 +257,8 @@ async function main(){
   await run(join(stage,'Cat Cursor with dot.exe'),['--check'],stage,'launcher test');
   check(!fs.existsSync(target),'The destination is already in use.');
   begin('finish');fs.renameSync(stage,target);
+  try{fs.writeFileSync(join(target,'Installed files.json'),JSON.stringify(reference),{flag:'wx'})}
+  catch(e){log('Could not save the cleanup inventory. Old program files will be kept. '+e.message)}
   // Reclaim only intermediate files this installer generated.
   for(const color of ['','Orange'])for(const i of [0,1046,2091]){
     const temp=join(work,'gaze24',color+'Gaze-'+i+'.raw');

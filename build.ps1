@@ -9,11 +9,12 @@ $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $zip = (Resolve-Path -LiteralPath $KitZip).Path
 $expected = @(
-    'd5ab858f2383147f61c5b1a3fb017ecd135b70f6ee5ee5b3ea0b87b0a37c1d9d' # Setup 2
+    'a54f6bf8d9e3f5a148d0162bb77cdac38f86399f63c95f84b6864b58b31737d3' # 5.0.1
+    'd5ab858f2383147f61c5b1a3fb017ecd135b70f6ee5ee5b3ea0b87b0a37c1d9d' # 5.0.0 Setup 2
     'f8db4101557221f7609eee56950a7ac6b6c0eeb9cf7b290fd94055abb8322d9d' # Original 5.0.0
 )
 if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -notin $expected) {
-    throw 'Supply an unmodified offline setup ZIP from v5.0.0.'
+    throw 'Supply an unmodified offline setup ZIP from v5.0.1 or v5.0.0.'
 }
 if ($ReuseApp) {
     if ($KitOnly) { throw 'Use either -ReuseApp or -KitOnly.' }
@@ -23,7 +24,7 @@ $dest = Join-Path $root ('out/' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 $kit = Join-Path $dest 'Cat Cursor Offline Kit'
 $setup = Join-Path $kit 'Setup'
 $runtime = Join-Path $setup 'runtime'
-# Match the 5.0.0 setup output tree, including the longest installed notice.
+# Match the setup output tree, including the longest installed notice.
 if ($kit.Length -gt 170) { throw "The output folder path is $($kit.Length) characters (max 170). Clone into a shorter path." }
 New-Item -ItemType Directory -Path $dest | Out-Null
 # The verified kit provides the exact .NET runtime, JS dependencies, reference

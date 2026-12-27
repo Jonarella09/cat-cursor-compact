@@ -4,10 +4,12 @@ using System.IO.Compression;
 
 internal static partial class DirectUpdate
 {
-    internal static bool Supports(MajorRelease? candidate)=>candidate!=null&&
-        candidate.Source==MajorRelease.Official&&candidate.Zip==Bundle&&candidate.Tag==$"v{candidate.Number}.0.0";
+    internal static bool Allowed(Version v,string name)=>name==Bundle||name==StableRelease.Package(v);
+    internal static bool Supports(StableRelease? candidate)=>candidate is {Zip:not null}&&
+        candidate.Source==StableRelease.Official&&Allowed(candidate.Version,candidate.Zip)&&candidate.Tag=="v"+candidate.Version;
     static int launching;
-    internal static async void Launch(int major){
+    internal static async void Launch(StableRelease release){
+        if(!Supports(release)||release.Version<=StableRelease.Current)return;
         if(Interlocked.Exchange(ref launching,1)!=0)return;
         try{
             var baseDir=Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
@@ -42,7 +44,7 @@ internal static partial class DirectUpdate
                     if(!name.EndsWith(".dll",StringComparison.OrdinalIgnoreCase)&&name is not (ExeName or "CatCursorCompact.deps.json" or "CatCursorCompact.runtimeconfig.json"))continue;
                     File.Copy(path,Path.Combine(engine,name));
                 }
-                using var child=Process.Start(Tool(Path.Combine(engine,ExeName),engine,"--install-major",active.Id.ToString(),major.ToString(),work))
+                using var child=Process.Start(Tool(Path.Combine(engine,ExeName),engine,"--install-release",active.Id.ToString(),release.Version.ToString(3),release.Zip!,work))
                     ??throw new IOException("Could not open the updater.");
             }catch{CleanEngine(engine);throw;}
             });
@@ -54,15 +56,15 @@ internal static partial class DirectUpdate
         const string prefix="CatCursorUpdater-";
         return name.StartsWith(prefix,StringComparison.Ordinal)&&Guid.TryParseExact(name[prefix.Length..],"N",out _);
     }
-    static void CleanEngine(string folder){
+    static void CleanEngine(string folder,string? reference=null){
         if(!Shadow(folder)||!Directory.Exists(folder)||File.GetAttributes(folder).HasFlag(FileAttributes.ReparsePoint))return;
         try{
             var paths=Directory.GetFiles(folder);
             foreach(var file in paths){
                 var name=Path.GetFileName(file);
                 if(!name.EndsWith(".dll",StringComparison.OrdinalIgnoreCase)&&name is not (ExeName or "CatCursorCompact.deps.json" or "CatCursorCompact.runtimeconfig.json"))return;
-                var source=Path.Combine(AppContext.BaseDirectory,name);
-                if(!File.Exists(source)||Hash(file)!=Hash(source))return;
+                var source=Path.Combine(reference??AppContext.BaseDirectory,name);
+                if(!File.Exists(source)||(File.GetAttributes(file)&FileAttributes.ReparsePoint)!=0||Hash(file)!=Hash(source))return;
             }
             foreach(var file in paths)File.Delete(file);
             Directory.Delete(folder,false);
@@ -98,11 +100,11 @@ internal static partial class DirectUpdate
         catch(IOException){return false;}
     }
     [STAThread]
-    internal static int Run(int owner,int major,string work){
+    internal static int Run(int owner,Version version,string package,string work){
         using var single=new Mutex(true,@"Local\CatCursorUpdate_68F90817",out bool first);
         if(!first){MessageBox.Show("An update is already in progress.","Cat Cursor");return 2;}
         Application.EnableVisualStyles();
-        using var form=new ProgressWindow(owner,major,work);
+        using var form=new ProgressWindow(owner,version,package,work);
         Application.Run(form);
         return form.Result;
     }
@@ -111,12 +113,14 @@ internal static partial class DirectUpdate
         readonly Label title=new(),details=new(),percent=new(),hint=new();
         readonly ProgressBar bar=new(){Style=ProgressBarStyle.Continuous};
         readonly Button action=new(){Text="Cancel",FlatStyle=FlatStyle.Flat};
-        readonly int pid,major;
+        readonly int pid;
+        readonly Version version;
+        readonly string package;
         readonly string work;
         bool committed,finished;
         internal int Result=1;
-        internal ProgressWindow(int pid,int major,string work){
-            this.pid=pid;this.major=major;this.work=work;
+        internal ProgressWindow(int pid,Version version,string package,string work){
+            this.pid=pid;this.version=version;this.package=package;this.work=work;
             Text="Cat Cursor update";StartPosition=FormStartPosition.CenterScreen;Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             ClientSize=new Size(540,256);FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;
             Font=new Font("Segoe UI",10f);AutoScaleMode=AutoScaleMode.Dpi;AutoScaleDimensions=new SizeF(96,96);
@@ -124,9 +128,9 @@ internal static partial class DirectUpdate
                 @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme",1) is 0;
             BackColor=SystemInformation.HighContrast?SystemColors.Window:dark?Color.FromArgb(32,32,42):Color.FromArgb(255,253,247);
             ForeColor=SystemInformation.HighContrast?SystemColors.WindowText:dark?Color.WhiteSmoke:Color.FromArgb(37,34,46);
-            title.Font=new Font("Segoe UI Semibold",18f);title.Text="Updating to "+major+".0.0";
+            title.Font=new Font("Segoe UI Semibold",18f);title.Text="Updating to "+version;
             details.Text="Looking for the official Windows download…";
-            hint.Text="Keep using your cursor. It will restart when the update is ready. Your previous copy stays in the same folder as the new one.";
+            hint.Text="Keep using your cursor. It will restart when the update is ready. Old program files are removed after startup and settings checks pass.";
             percent.TextAlign=ContentAlignment.MiddleRight;
             title.SetBounds(26,20,480,44);details.SetBounds(28,78,422,33);percent.SetBounds(450,78,60,26);
             bar.SetBounds(30,116,480,10);hint.SetBounds(28,148,470,50);action.SetBounds(398,202,112,36);
@@ -149,7 +153,7 @@ internal static partial class DirectUpdate
                 details.Text=item.label;bar.Value=item.value;percent.Text=item.value+"%";
             });
             try{
-                await Task.Run(()=>Execute(pid,major,work,(value,label)=>{
+                await Task.Run(()=>Execute(pid,version,package,work,(value,label)=>{
                     Console.WriteLine($"{value} {label}");((IProgress<(int,string)>)status).Report((value,label));
                 },cancel.Token));
                 Result=0;finished=true;Close();return;
@@ -157,7 +161,7 @@ internal static partial class DirectUpdate
                 Result=2;finished=true;Close();return;
             }catch(Exception e){
                 finished=true;Console.Error.WriteLine(e.GetType().Name+" "+e.Message);
-                title.Text="Update stopped";details.Text="Cat Cursor "+major+".0.0";hint.Text=e.Message;
+                title.Text="Update stopped";details.Text="Cat Cursor "+version;hint.Text=e.Message;
                 action.Enabled=true;action.Text="Close";
             }
         }
@@ -174,12 +178,20 @@ internal static partial class DirectUpdate
         {"draft":false,"prerelease":false,"tag_name":"v3.0.0","assets":[{"name":"CatCursorCompact-Offline-Setup-x64.zip","size":95576244,"state":"uploaded","browser_download_url":"https://github.com/Jonarella09/cat-cursor-compact/releases/download/v3.0.0/CatCursorCompact-Offline-Setup-x64.zip","digest":"sha256:DIGEST"}]}
         """;
         var json=template.Replace("DIGEST",Known3);
-        Asset Parse(string s){using var d=JsonDocument.Parse(s);return ReadAsset(d.RootElement,3);}
+        Asset Parse(string s){using var d=JsonDocument.Parse(s);return ReadAsset(d.RootElement,new Version(3,0,0),Bundle);}
         Require(Parse(json).Hash==Known3,"Expected 3.0.0");
         foreach(var bad in new[]{"../Cat.exe","C:/folder","\\\\computer\\file","a/../b","a/CON.txt","a/stream:data","/tmp","a./file","a\\b","a//b"})
             Reject(()=>SafePath(AppContext.BaseDirectory,bad));
         foreach(var bad in new[]{json.Replace("false","true"),json.Replace("github.com","example.com"),json.Replace(Known3,new string('1',64)),json.Replace("95576244","0"),json.Replace("v3.","v4."),json.Replace("uploaded","processing")})Reject(()=>Parse(bad));
-        Require(!Supports(new MajorRelease(3,"v3.0.0","elsewhere/repo",Bundle))&&Supports(new MajorRelease(3,"v3.0.0",MajorRelease.Official,Bundle)),"Official source selection");
+        Require(!Supports(new StableRelease(new Version(3,0,0),"v3.0.0","elsewhere/repo",Bundle))&&Supports(new StableRelease(new Version(3,0,0),"v3.0.0",StableRelease.Official,Bundle)),"Official source selection");
+        var patch=new Version(5,0,2);
+        var patchJson=json.Replace("v3.0.0","v5.0.2").Replace(Bundle,StableRelease.Package(patch));
+        Asset Patch(string s){using var d=JsonDocument.Parse(s);return ReadAsset(d.RootElement,patch,StableRelease.Package(patch));}
+        Require(Patch(patchJson).Url.AbsolutePath.EndsWith("/v5.0.2/CatCursor-5.0.2-Setup-x64.zip"),"Wrong patch URL.");
+        Reject(()=>Patch(patchJson.Replace("5.0.2","5.0.1")));
+        Reject(()=>Patch(patchJson.Replace("5.0.2-Setup","5.0.1-Setup")));
+        Reject(()=>Patch(patchJson.Replace("sha256:","sha1:")));
+        Reject(()=>Patch(patchJson.Replace("github.com","example.com")));
         Console.WriteLine($"{count} malformed paths and release records rejected. Official release accepted.");
         return 0;
     }

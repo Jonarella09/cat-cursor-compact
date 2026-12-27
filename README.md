@@ -1,38 +1,36 @@
 # Cat Cursor Compact
 
-**5.0.0 Direct · Windows 11 x64**
+**5.0.1 Direct · Windows 11 x64**
 
 A little cat follows the pointer, reaches for clicks and settles down when you stop moving. Pick one of 17 coats, paint your own in Coat Studio or switch back to the Windows cursor in selected apps.
 
-[**Download for Windows · Setup 2**](https://github.com/Jonarella09/cat-cursor-compact/releases/download/v5.0.0/CatCursor-5.0.0-Setup2-x64.zip) · [Try the coat preview](https://jonarella09.github.io/cat-cursor-compact/) · [Release notes](https://github.com/Jonarella09/cat-cursor-compact/releases/tag/v5.0.0) · [Build from source](BUILDING.md)
+[**Download 5.0.1 for Windows · 95.7 MB**](https://github.com/Jonarella09/cat-cursor-compact/releases/download/v5.0.1/CatCursor-5.0.1-Setup-x64.zip) · [Try the coat preview](https://jonarella09.github.io/cat-cursor-compact/) · [Release notes](https://github.com/Jonarella09/cat-cursor-compact/releases/tag/v5.0.1) · [Build from source](BUILDING.md)
 
-**Setup 2 fixes a problem with long folder paths.** If you already run 5.0.0, you’re up to date. If installation stopped, extract the new ZIP to a fresh folder. Choose **Open log** on the error screen for details.
+## What changed in 5.0.1
 
-## New in 5.0.0
+Windows could treat the transparent overlay as a full-screen app and turn on Do Not Disturb. The overlay now stays smaller than the display, even at the edges. When the cat hides while you type, it no longer asks Windows to activate or reorder windows.
 
-- **Palette previews.** Open **Coat Studio → Coat pattern** or **Try a palette** to see all five colors beside each name before choosing.
-- **Start with Windows.** In **Movement**, turn on **Start with Windows** to launch after sign-in for your account. The setting remembers your cursor dot preference. You can turn it off at any time.
+**Upgrading from 5.0.0?** Download the ZIP above. In 5.0.0 and earlier, **Updates → Check now** only offers major releases and skips this patch.
 
 ## Install
 
-1. Download **CatCursor-5.0.0-Setup2-x64.zip** (95.6 MB). The Windows executables are unsigned. Check the SHA-256 digest against the release notes.
+1. Save and close Coat Studio if it’s open. Download **CatCursor-5.0.1-Setup-x64.zip**. The Windows executables are unsigned. Check the SHA-256 digest against the release notes.
 2. Choose **Extract All** and use a new writable folder. We recommend 3 GB free on that drive. The kit builds the animation data locally.
-3. Run **Prepare Cat Cursor.exe**, select **Start** and let it finish verifying the files.
+3. Run **Prepare Cat Cursor.exe**, select **Start** and let it finish verifying the files. If setup stops, choose **Open log** for details.
 4. Exit any previous copy from the tray. In **Cat Cursor Compact**, open **Cat Cursor with dot.exe**. To keep the Windows pointer, open **App/CatCursorCompact.exe**.
 
-## Update and keep your cat
+## Keep your cat
 
-Save and close Coat Studio. Right-click the tray icon and choose **Updates → Check now**.
+Accept the transfer prompt if offered. Keep your previous folder until you’ve checked your coat, preferences, app rules and **Movement → Start with Windows**. To import a painted coat manually, choose **Updates → Import coat** and select **App/My cat.json** from the old folder.
 
-- **Update now** replaces the app in place, keeps the previous folder for rollback and restarts the cursor. Leave the app running and allow 4 GB free.
-- **Download ZIP** opens the download in your browser on earlier versions. Follow the installation steps above. Accept the transfer prompt when it appears.
+## Future updates
 
-Keep the previous folder until you have checked your coat, settings and app rules. To bring a painted coat to another PC, copy **App/My cat.json** from your old folder and select it under **Updates → Import coat**.
+From 5.0.1, **Updates → Check now** shows the latest stable release with a short changelog. Choose **Install fix** for patches, **Update now** for feature releases or **Upgrade now** for a new major version. Automatic alerts remain major-only. Save and close Coat Studio first.
 
-Automatic checks contact GitHub for stable major releases. You can turn them off under **Updates**. Installation starts only when you choose it.
+The official updater verifies the ZIP, transfers your coat and settings and checks the restart before reclaiming old program files. Keep **Installed files.json** beside the **App** folder. Modified files and personal files stay in the previous folder. Manually downloaded ZIPs and separate installations stay untouched.
 
 ## Source
 
-The [Windows app](src), [launchers](launcher), [setup window](window), [coat map generator](maps), [preparation scripts](setup) and [website](docs) are here. The [Setup 2 tag](https://github.com/Jonarella09/cat-cursor-compact/tree/v5.0.0-setup.2) includes the updated installer for 5.0.0. Building also requires its Windows setup ZIP for runtime and animation dependencies.
+The [Windows app](src), [launchers](launcher), [setup window](window), [coat map generator](maps), [preparation scripts](setup) and [website](docs) are here. To build [5.0.1](https://github.com/Jonarella09/cat-cursor-compact/tree/v5.0.1), you also need a Windows setup ZIP for the runtime and animation dependencies.
 
 Original cat and motion reference by [@bitan_builds](https://cat-cursor-xi.vercel.app/#play). See the offline kit for third-party notices.

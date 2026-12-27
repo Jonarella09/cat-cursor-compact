@@ -7,7 +7,8 @@ using System.Text.Json;
 
 internal static partial class DirectUpdate
 {
-    const string Bundle="CatCursorCompact-Offline-Setup-x64.zip", Kit="Cat Cursor Offline Kit",Product="Cat Cursor Compact";
+    internal const string Bundle="CatCursorCompact-Offline-Setup-x64.zip";
+    const string Kit="Cat Cursor Offline Kit",Product="Cat Cursor Compact";
     const string Known3="CD706D4F80086D79B51F9FB215147530E83A921F2C3638DF7CC4AFD2CDC79EBD";
     const long MiB=1024*1024;
     internal record Asset(Uri Url,long Size,string Hash);
@@ -16,33 +17,36 @@ internal static partial class DirectUpdate
         using var input=File.OpenRead(path);
         return Convert.ToHexString(SHA256.HashData(input));
     }
-    internal static Asset ReadAsset(JsonElement r,int number){
-        string tag=$"v{number}.0.0";
+    internal static Asset ReadAsset(JsonElement r,Version version,string package){
+        Require(Allowed(version,package),"Unexpected Windows ZIP.");
+        string tag="v"+version;
         Require(!r.GetProperty("draft").GetBoolean()&&!r.GetProperty("prerelease").GetBoolean()&&
             r.GetProperty("tag_name").GetString()==tag,"The selected release is no longer stable.");
-        var a=r.GetProperty("assets").EnumerateArray().Single(v=>v.GetProperty("name").GetString()==Bundle);
+        var assets=r.GetProperty("assets").EnumerateArray().Where(v=>v.GetProperty("name").GetString()==package).Take(2).ToArray();
+        Require(assets.Length==1,"Expected one Windows setup ZIP.");
+        var a=assets[0];
         var size=a.GetProperty("size").GetInt64();
-        var url=new Uri($"https://github.com/{MajorRelease.Official}/releases/download/{tag}/{Bundle}");
+        var url=new Uri($"https://github.com/{StableRelease.Official}/releases/download/{tag}/{package}");
         Require(a.GetProperty("state").GetString()=="uploaded"&&size>0&&size<=512*MiB&&
                 a.GetProperty("browser_download_url").GetString()==url.AbsoluteUri,"The official ZIP is unavailable.");
         string digest=a.GetProperty("digest").GetString()??"";
         Require(digest.Length==71&&digest.StartsWith("sha256:",StringComparison.Ordinal)&&digest[7..].All(char.IsAsciiHexDigit),
             "GitHub has no valid SHA-256 for this ZIP.");
         string hash=digest[7..].ToUpperInvariant();
-        Require(number!=3||hash==Known3,"The 3.0.0 ZIP differs from the tested build.");
+        Require(version!=new Version(3,0,0)||hash==Known3,"The 3.0.0 ZIP differs from the tested build.");
         return new(url,size,hash);
     }
-    static async Task Fetch(int major,string file,Action<int,string> report,CancellationToken token){
+    static async Task Fetch(Version version,string package,string file,Action<int,string> report,CancellationToken token){
         using var http=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false,AutomaticDecompression=DecompressionMethods.None}){
             Timeout=TimeSpan.FromSeconds(35),MaxResponseContentBufferSize=2*MiB};
         http.DefaultRequestHeaders.UserAgent.ParseAdd($"CatCursorCompact/{typeof(BuildInfo).Assembly.GetName().Version!.ToString(3)}");
-        string api="https://api.github.com/repos/"+MajorRelease.Official;
+        string api="https://api.github.com/repos/"+StableRelease.Official;
         using var meta=JsonDocument.Parse(await http.GetByteArrayAsync(api,token));
         var repo=meta.RootElement;
-        Require(repo.GetProperty("id").GetInt64()==MajorRelease.RepoId&&repo.GetProperty("owner").GetProperty("id").GetInt64()==MajorRelease.OwnerId&&
-                repo.GetProperty("full_name").GetString()==MajorRelease.Official,"The update repository identity changed.");
-        using var release=JsonDocument.Parse(await http.GetByteArrayAsync($"{api}/releases/tags/v{major}.0.0",token));
-        var asset=ReadAsset(release.RootElement,major);
+        Require(repo.GetProperty("id").GetInt64()==StableRelease.RepoId&&repo.GetProperty("owner").GetProperty("id").GetInt64()==StableRelease.OwnerId&&
+                repo.GetProperty("full_name").GetString()==StableRelease.Official,"The update repository identity changed.");
+        using var release=JsonDocument.Parse(await http.GetByteArrayAsync($"{api}/releases/tags/v{version}",token));
+        var asset=ReadAsset(release.RootElement,version,package);
         Uri current=asset.Url;
         using var deadline=CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromMinutes(12));

@@ -8,29 +8,26 @@ internal static class ReleaseProbe {
     internal static int Run(){
         try{
             using var stop=new CancellationTokenSource(TimeSpan.FromSeconds(35));
-            var result=MajorRelease.Check(MajorRelease.Official,stop.Token,needZip:true).GetAwaiter().GetResult();
+            var result=StableRelease.Check(StableRelease.Official,stop.Token,majorOnly:true).GetAwaiter().GetResult();
             Console.WriteLine(Encode(result));return 0;
         }catch(Exception e)when(e is not OutOfMemoryException){
             Console.Error.WriteLine("Release check unavailable. "+e.GetType().Name);return 1;
         }
     }
-    internal static string Encode(MajorRelease? next)=>next?.Zip==null?Empty:next.Tag+"|"+next.Zip;
-    internal static MajorRelease? Decode(string line){
+    internal static string Encode(StableRelease? next)=>next?.Zip==null?Empty:next.Tag+"|"+next.Zip;
+    internal static StableRelease? Decode(string line){
         if(line==Empty)return null;
         var fields=line.Split('|');
         if(fields.Length!=2)throw new InvalidDataException();
         string tag=fields[0],file=fields[1];
         string version=tag.StartsWith('v')||tag.StartsWith('V')?tag[1..]:tag;
-        if(!version.EndsWith(".0.0",StringComparison.Ordinal)||version.Length>13||
-           !int.TryParse(version[..^4],NumberStyles.None,CultureInfo.InvariantCulture,out int number)||
-           version!=number.ToString(CultureInfo.InvariantCulture)+".0.0"||
-           number<=typeof(BuildInfo).Assembly.GetName().Version!.Major||
+        if(!StableRelease.ParseVersion(version,out var number)||number.Major<=StableRelease.Current.Major||
            file.Length>180||!file.StartsWith("Cat",StringComparison.OrdinalIgnoreCase)||
            !file.EndsWith(".zip",StringComparison.OrdinalIgnoreCase)||
            file.Any(c=>!(char.IsAsciiLetterOrDigit(c)||c is ' ' or '_' or '.' or '-')))throw new InvalidDataException();
-        return new(number,tag,MajorRelease.Official,file);
+        return new(number,tag,StableRelease.Official,file);
     }
-    internal static async Task<MajorRelease?> Fetch(CancellationToken token){
+    internal static async Task<StableRelease?> Fetch(CancellationToken token){
         using var process=new Process{StartInfo=new ProcessStartInfo(Environment.ProcessPath!){
             WorkingDirectory=AppContext.BaseDirectory,CreateNoWindow=true,UseShellExecute=false,
             RedirectStandardOutput=true,RedirectStandardError=true}};
@@ -83,7 +80,7 @@ internal sealed class ReleaseWatch:IDisposable {
     readonly Action<Uri>? open;
     readonly Action<string> notify;
     CancellationTokenSource? session;
-    MajorRelease? available,balloon;
+    StableRelease? available,balloon;
     bool closed;
     internal ReleaseWatch(NotifyIcon tray,ToolStripMenuItem item,Func<bool> canNotify,Action<string> warn,
         ReleaseState? prefs=null,Action<Uri>? open=null,Action<string>? notify=null){
@@ -112,11 +109,11 @@ internal sealed class ReleaseWatch:IDisposable {
         if(choice!=null)Open(choice);
     }
     void Download(object? sender,EventArgs e){if(available!=null)Open(available);}
-    void Open(MajorRelease target){
-        if(closed||target.Source!=MajorRelease.Official||target.Download is not Uri link)return;
+    void Open(StableRelease target){
+        if(closed||target.Source!=StableRelease.Official||target.Download is not Uri link)return;
         try{
             if(open!=null)open(link);
-            else if(DirectUpdate.Supports(target))DirectUpdate.Launch(target.Number);
+            else if(DirectUpdate.Supports(target))DirectUpdate.Launch(target);
             else{
                 Process.Start(new ProcessStartInfo(link.AbsoluteUri){UseShellExecute=true});
                 if(!CoatTransfer.Prepare())warn("Download opened. Keep your old folder to import My cat manually.");
@@ -126,16 +123,16 @@ internal sealed class ReleaseWatch:IDisposable {
             warn("Couldn’t open the update. Try again in Updates.");
         }
     }
-    internal void Accept(MajorRelease? release){
+    internal void Accept(StableRelease? release){
         if(closed||session==null||!prefs.Enabled)return;
-        if(release?.Zip==null||release.Source!=MajorRelease.Official){
+        if(release?.Zip==null||release.Source!=StableRelease.Official||release.Version.Major<=StableRelease.Current.Major){
             available=balloon=null;item.Visible=false;return;
         }
         available=release;
         item.Text=DirectUpdate.Supports(release)?$"Update to {release.Tag}…":$"Download {release.Tag} ZIP";item.Visible=true;
-        if(canNotify()&&prefs.IsNew(release.Number)){
+        if(canNotify()&&prefs.IsNew(release.Version.Major)){
             balloon=release;
-            notify(release.Tag);prefs.Mark(release.Number);
+            notify(release.Tag);prefs.Mark(release.Version.Major);
         }
     }
     async void Poll(object? sender,EventArgs args){

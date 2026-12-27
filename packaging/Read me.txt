@@ -37,12 +37,14 @@ Updates
 Choose Updates or press Ctrl+5. The app checks the official channel
 github.com/Jonarella09/cat-cursor-compact after startup and about
 once an hour. Turn off automatic checks in Updates if you prefer.
-Only stable new major versions such as 6.0.0 with a Windows ZIP
-trigger an alert. Select Update now on the Updates page or use the
-tray update command. Cat Cursor checks the official kit, prepares it
-outside the live app and restarts. Wait until Coat Studio is closed.
-Use a temporary folder with 4 GB free. The previous version stays
-beside your current copy for rollback. Keep both until you verify it.
+Check now lists the latest stable release and its changes. Select
+Install fix, Update now or Upgrade now to install the official ZIP.
+Only a new major version triggers an automatic notification.
+Close Coat Studio and allow 4 GB free in your temporary folder.
+After the new copy starts and settings checks pass, Cat Cursor
+removes verified old program files. It keeps personal files and
+changed files in the previous folder. A failed restart triggers
+rollback. Keep Installed files.json beside the App folder.
 Choose All releases to browse published previews on GitHub.
 An alternative GitHub source is used only for manual checks.
 Choose Reset to switch manual checks back to the official channel.

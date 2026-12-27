@@ -13,6 +13,7 @@
     <DebugType>none</DebugType>
   </PropertyGroup>
   
+  <ItemGroup><EmbeddedResource Include="../setup/v500.json" LogicalName="CatCursor.ReleaseFiles" /></ItemGroup>
 </Project>
 
 

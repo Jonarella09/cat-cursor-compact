@@ -1,6 +1,6 @@
 Cat Cursor Compact 5.0.1 Direct
 Offline preparation kit for Windows 11 x64 (Setup 2)
-Preview colors in Coat Studio and choose Start with Windows in Movement.
+This update fixes unwanted Do Not Disturb changes while the cat moves.
 
 1. Extract the entire archive to a new writable folder on a local drive.
    Keep the extracted folder separate from any copy you already use.
@@ -16,13 +16,17 @@ Preview colors in Coat Studio and choose Start with Windows in Movement.
    To keep the Windows arrow, open App\CatCursorCompact.exe instead.
    If another copy is running, exit it from the tray first.
 
-Already using Direct? Use Updates > Check now > Update now in your old
-copy to transfer settings and keep the old folder for rollback.
+Upgrading to 5.0.1? Use this ZIP even if Check now says you're up
+to date. Older copies only check for major releases. Save and
+close Coat Studio before you exit your old copy.
 
 For a ZIP upgrade, keep your old folder. Accept the transfer prompt
 if offered. Check your coat, settings and Movement > Start with Windows.
 To import a design yourself, choose Updates > Import coat, then open
 App\My cat.json from your old copy.
+
+From 5.0.1, Updates > Check now includes stable fixes, feature
+updates and major releases. Only major releases trigger alerts.
 
 For future starts, open the app directly in Cat Cursor Compact.
 You can move that whole folder to another writable location. After it

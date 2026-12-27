@@ -70,6 +70,7 @@ internal static partial class DirectUpdate
                 int step=82+11*(++i)/entries.Count;
                 if(step!=previous)report(previous=step,$"Checking the new app   {i} / {entries.Count}");
             }
+            WriteInventory(temp,entries);
             return temp;
         }catch{Discard(temp);throw;}
     }
@@ -96,16 +97,16 @@ internal static partial class DirectUpdate
         Require(((flags^state)&0x5ffff7fb)==0&&Read(app.Id,22)==sizes&&Read(app.Id,27)==dot,
                 "The new cursor reported different settings.");
     }
-    static string Swap(Process old,string root,string stage,int major,Action<int,string> report){
+    static string Swap(Process old,string root,string stage,Version version,Action<int,string> report){
         int flags=Read(old.Id),sizes=Read(old.Id,22),dot=Read(old.Id,27);
         Require((flags&1)==0,"Resume Cat Cursor before updating.");
         bool useDot=(flags&2)!=0;
         bool show=OtherWindows(old,true);
-        var backup=root+".previous-"+DateTime.Now.ToString("yyyyMMdd-HHmmss");
-        Require(!Directory.Exists(backup),"A rollback folder already exists.");
+        var backup=root+".previous-"+Guid.NewGuid().ToString("N");
+        Require(!Directory.Exists(backup)&&!File.Exists(backup),"A rollback folder already exists.");
         string older=Path.Combine(root,"App"),newer=Path.Combine(stage,"App");
-        int from=old.MainModule!.FileVersionInfo.FileMajorPart;
-        CoatTransfer.Migrate(older,newer,from,major);
+        var from=RunningVersion(old);
+        CoatTransfer.Migrate(older,newer,from,version);
         if(OtherWindows(old,false)||((Read(old.Id)^flags)&0x5ffff7fb)!=0||Read(old.Id,22)!=sizes||Read(old.Id,27)!=dot)
             throw new IOException("Your current settings changed. Retry when the app is ready.");
         report(96,"Restarting Cat Cursor");
@@ -113,7 +114,7 @@ internal static partial class DirectUpdate
         bool backed=false,installed=false;
         Process? next=null;
         try{
-            CoatTransfer.Confirm(older,newer,from);
+            CoatTransfer.Confirm(older,newer,from.Major);
             Directory.Move(root,backup);backed=true;
             Directory.Move(stage,root);installed=true;
             next=Start(root,useDot);
@@ -135,12 +136,16 @@ internal static partial class DirectUpdate
         report(100,"Your settings and coat have been checked.");
         return backup;
     }
-    internal static async Task Execute(int pid,int major,string folder,Action<int,string> report,CancellationToken token){
+    static Version RunningVersion(Process old){
+        var info=old.MainModule!.FileVersionInfo;
+        return new Version(info.FileMajorPart,info.FileMinorPart,info.FileBuildPart);
+    }
+    internal static async Task Execute(int pid,Version version,string package,string folder,Action<int,string> report,CancellationToken token){
         using var old=Process.GetProcessById(pid);
         Require(pid==Active()&&!old.HasExited,"The running copy changed. Please try again.");
         var oldApp=AppPath(old);string root=Directory.GetParent(oldApp)!.FullName;
-        int from=old.MainModule!.FileVersionInfo.FileMajorPart;
-        Require(from>=2&&major>from&&major<=999999999,"This is not a newer major version.");
+        var from=RunningVersion(old);
+        Require(from==StableRelease.Current&&version>from&&Allowed(version,package),"The running version or selected release changed.");
         Require((Read(pid)&1)==0,"Resume Cat Cursor before updating.");
         OtherWindows(old,false);
         string temp=Path.Combine(Path.GetFullPath(folder),"CatSetup-"+Guid.NewGuid().ToString("N"));
@@ -151,14 +156,14 @@ internal static partial class DirectUpdate
         try{
             string file=Path.Combine(temp,Bundle);
             report(1,"Checking the official release");
-            await Fetch(major,file,report,token);
+            await Fetch(version,package,file,report,token);
             report(36,"Opening the verified kit");
             Unpack(file,temp,token);
             var kit=Path.Combine(temp,Kit);var setup=Path.Combine(kit,"Setup");
             var items=ReadManifest(setup);
             var work=Path.Combine(setup,"work");Directory.CreateDirectory(work);
             Require(!File.Exists(Path.Combine(work,"kit-version")),"Setup contained unexpected files.");
-            File.WriteAllText(Path.Combine(work,"kit-version"),$"{major}.0.0-1");
+            File.WriteAllText(Path.Combine(work,"kit-version"),$"{version}-1");
             int reused=0;
             foreach(var item in items.Where(x=>x.Reusable)){
                 token.ThrowIfCancellationRequested();
@@ -173,17 +178,18 @@ internal static partial class DirectUpdate
             await Bake(setup,report,token);
             var prepared=Path.Combine(kit,Product);
             var build=FileVersionInfo.GetVersionInfo(Path.Combine(prepared,"App",ExeName));
-            Require(build.ProductVersion==$"{major}.0.0","The prepared app has a different version.");
+            Require(build.ProductVersion==version.ToString(3),"The prepared app has a different version.");
             stage=MakeStage(root,prepared,items,report,token);
             token.ThrowIfCancellationRequested();
             if(Active()!=pid||old.HasExited)throw new IOException("The running copy changed.");
             report(94,"Transferring your settings");
             token.ThrowIfCancellationRequested();
-            retireFrom=Swap(old,root,stage,major,report);
+            retireFrom=Swap(old,root,stage,version,report);
         }finally{
             if(stage!=null)Discard(stage);
             Discard(temp);
-            RetireLater(retireFrom);
+            if(retireFrom==root)RetireLater(root);
+            else FinishLater(root,retireFrom);
         }
     }
 }

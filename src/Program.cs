@@ -12,8 +12,13 @@ internal static class Program
             Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
             if(args is ["--retire-updater",var worker]&&int.TryParse(worker,out int retireId))return DirectUpdate.Retire(retireId);
-            if(args is ["--install-major",var ownerProcess,var version,var workspace]&&int.TryParse(ownerProcess,out int processId)&&int.TryParse(version,out int major))
-                return DirectUpdate.Run(processId,major,workspace);
+            if(args is ["--install-release",var ownerProcess,var version,var package,var workspace]){
+                if(!int.TryParse(ownerProcess,out int processId)||!StableRelease.ParseVersion(version,out var to)||
+                   to<=StableRelease.Current||!DirectUpdate.Allowed(to,package))return 2;
+                return DirectUpdate.Run(processId,to,package,workspace);
+            }
+            if(args is ["--finish-update",var cleanerId,var nonce]&&int.TryParse(cleanerId,out int updaterId))return DirectUpdate.Finish(updaterId,nonce);
+            if(args is ["--inventory-test"])return DirectUpdate.InventoryTest();
             if(args is ["--installer-test"])return DirectUpdate.Test();
             if(args is ["--migration-test",var upgradeFolder])return CoatTransfer.Check(upgradeFolder);
             if(args is ["--tora-test",var toraFolder])return ToraCheck.Run(toraFolder);
@@ -47,8 +52,10 @@ internal static class Program
             if(args is ["--sizes-test"])return SizeChecks.Run();
             if(args is ["--release-probe"])return ReleaseProbe.Run();
             if(args is ["--release-live-test"]){
+                var manual=StableRelease.Check(StableRelease.Official,default).GetAwaiter().GetResult();
+                Console.WriteLine($"Manual stable release {manual?.Tag??"none"}, changelog lines {manual?.Changes?.Length??0}, ZIP {manual?.Zip??"none"}");
                 var available=ReleaseProbe.Fetch(default).GetAwaiter().GetResult();
-                Console.WriteLine($"Public check completed for {MajorRelease.Official}. Result {ReleaseProbe.Encode(available)}");return 0;
+                Console.WriteLine($"Public check completed for {StableRelease.Official}. Result {ReleaseProbe.Encode(available)}");return 0;
             }
             if(args is ["--release-test"])return ReleaseChecks.Run();
             if(args is ["--motion-test"])return MotionCheck.Run();

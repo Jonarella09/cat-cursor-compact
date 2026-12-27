@@ -60,14 +60,15 @@ internal static class CoatTransfer
     }
     // This transaction is local to two application directories. It never requires a
     // browser handoff. Accept an earlier handoff only if every setting still matches.
-    internal static void Migrate(string old,string target,int from,int next,string? handoff=null){
-        if(next<=from||Names.Any(n=>File.Exists(Path.Combine(target,n))))throw new IOException("A fresh version folder is required.");
+    internal static void Migrate(string old,string target,Version previous,Version next,string? handoff=null){
+        int from=previous.Major;
+        if(next<=previous||Names.Any(n=>File.Exists(Path.Combine(target,n))))throw new IOException("A fresh version folder is required.");
         var current=Capture(old,from);
         if(current.Appearance?.Skin=="Custom"&&current.Cat==null)throw new InvalidDataException("The saved custom coat is missing.");
         if(current.Rules!=null)Rules.Validate(current.Rules);
         var data=current;
         try{
-            var prior=Offer(handoff??Pending,target,next);
+            var prior=Offer(handoff??Pending,target,next.Major);
             if(prior!=null&&JsonSerializer.Serialize(prior)==JsonSerializer.Serialize(current))data=prior;
         }catch(Exception e)when(Recoverable(e)){}
         Restore(data,target);
@@ -179,6 +180,7 @@ internal static class CoatTransfer
         void Assert(bool ok){if(!ok)throw new Exception("Transfer check failed");}
         string Dir(string path)=>Directory.CreateDirectory(path).FullName;
         string root=Dir(Path.Combine(folder,"transfer-"+Guid.NewGuid().ToString("N"))),old=Dir(Path.Combine(root,"Old","App"));
+        DirectUpdate.TestCleanup(root);
         string source=Path.Combine(old,Names[0]),handoff=Path.Combine(root,"Next update.json");
         var cat=Pattern.Default(Coat.Tuxedo) with{Marks=[Spot.Whole(6,0x1188cc),new(0,1,17,22,3,0x123abc)]};
         cat.Save(source);
@@ -191,14 +193,14 @@ internal static class CoatTransfer
         var saved=File.ReadAllBytes(source);
         Atomic(handoff,JsonSerializer.SerializeToUtf8Bytes(Capture(old,2)));
         var direct=Dir(Path.Combine(root,"Direct","App"));
-        Migrate(old,direct,2,3,handoff);
+        Migrate(old,direct,new Version(2,0,0),new Version(3,0,0),handoff);
         Assert(Capture(direct,3).Cat!.Marks.SequenceEqual(cat.Marks)&&Directory.GetFiles(direct).Length==5);
         var other=Dir(Path.Combine(root,"Direct changed","App"));
         File.WriteAllText(Path.Combine(old,Names[3]),"Light");
-        Migrate(old,other,2,3,handoff);
+        Migrate(old,other,new Version(2,0,0),new Version(3,0,0),handoff);
         Assert(Capture(other,3).Theme=="Light"&&Capture(other,3).Cat!.Ink.SequenceEqual(cat.Ink));
         File.WriteAllText(Path.Combine(old,Names[3]),"Dark");
-        try{Migrate(old,direct,2,3,handoff);throw new Exception("Replaced an existing coat");}catch(IOException){}
+        try{Migrate(old,direct,new Version(2,0,0),new Version(3,0,0),handoff);throw new Exception("Replaced an existing coat");}catch(IOException){}
         Console.WriteLine("Direct transfer passed for a painted custom coat with fills, settings, stale snapshot and conflict protection.");
         // Use a private registration in memory. Test builds never touch the
         // signed-in user's Run key or launch an overlay.
@@ -214,7 +216,19 @@ internal static class CoatTransfer
         string workspace="Update workspace.txt";
         File.WriteAllText(Path.Combine(old,workspace),root);
         var stage=Dir(Path.Combine(root,"New version","App"));
-        Migrate(old,stage,4,5,handoff);
+        Migrate(old,stage,new Version(4,0,0),new Version(5,0,0),handoff);
+        var patch=Dir(Path.Combine(root,"Patch","App"));
+        var current=new Version(5,0,1);
+        foreach(var version in new[]{current,new Version(5,0,0),new Version(4,9,9)}){
+            try{Migrate(old,patch,current,version,handoff);throw new Exception("Accepted a downgrade");}catch(IOException){}
+        }
+        Migrate(old,patch,current,new Version(5,0,2),handoff);
+        Confirm(old,patch,5);
+        Assert(ReadCat(Path.Combine(patch,Names[0])).Marks.SequenceEqual(cat.Marks)&&File.ReadAllText(Path.Combine(patch,workspace))==root);
+        var minor=Dir(Path.Combine(root,"Minor","App"));
+        Migrate(old,minor,current,new Version(5,1,0),handoff);
+        Confirm(old,minor,5);
+        Console.WriteLine("Patch and feature updates preserved custom marks, theme, rules, preferences and workspace. Rejected equal and older versions.");
         var rollback=old+"-previous";
         Directory.Move(old,rollback);
         try{
