@@ -1,8 +1,8 @@
-# Build and check 6.0.1
+# Build and check 6.0.2
 
 Use Windows 11 x64, PowerShell 7.2 or later, the .NET 10 SDK and Visual Studio C++ x64 build tools with a Windows SDK. Start from a short, writable path. Restore requires access to NuGet or a populated package cache.
 
-Download the [original 6.0.1 kit](https://github.com/Jonarella09/cat-cursor-compact/releases/download/v6.0.1/CatCursor-6.0.1-Setup-x64.zip). The build checks its SHA-256 before extracting it. Run the following in the repository root.
+Use 6.0.1 as the verified input for the animation and runtime files. Download the [original 6.0.1 kit](https://github.com/Jonarella09/cat-cursor-compact/releases/download/v6.0.1/CatCursor-6.0.1-Setup-x64.zip). The build checks its SHA-256 before extracting it. Run the following in the repository root.
 
 ```powershell
 ./build.ps1 -KitZip "$HOME/Downloads/CatCursor-6.0.1-Setup-x64.zip"

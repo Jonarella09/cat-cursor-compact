@@ -42,3 +42,23 @@ for(const problem of ['truncated','wrong hash','missing','extra','existing folde
         if(problem==='existing folder')assert.equal(fs.readFileSync(path.join(app,'private'),'utf8'),'saved');
     });
 }
+
+test('only interactive setup registers, after the verified directory move',t=>{
+    const {run,app,setup}=fixture(t);
+    const probe=path.join(setup,'record.cjs');
+    fs.writeFileSync(probe,[
+        "const fs=require('node:fs'),path=require('node:path');",
+        "require('node:child_process').spawnSync=(exe,args,opts)=>{",
+        " if(!fs.existsSync(exe)||!fs.existsSync(path.join(opts.cwd,'..','Installed files.json')))throw Error('Too early');",
+        " fs.appendFileSync(path.join(__dirname,'called'),JSON.stringify([exe,args,opts.cwd]));return {status:0};",
+        "};"
+    ].join('\n'));
+    const go=(args=[])=>spawnSync(process.execPath,['--require',probe,path.join(setup,'prepare.cjs'),...args],{encoding:'utf8'});
+    const trace=path.join(setup,'called');
+    assert.equal(go(['--interactive-install']).status,0);
+    assert.equal(go(['--interactive-install']).status,0);
+    assert.deepEqual(JSON.parse(fs.readFileSync(trace,'utf8')),[path.join(app,'App','CatCursorCompact.exe'),['--register-start'],path.join(app,'App')]);
+    const other=fixture(t);
+    assert.equal(spawnSync(process.execPath,['--require',probe,path.join(other.setup,'prepare.cjs')]).status,0);
+    assert.equal(JSON.parse(fs.readFileSync(trace,'utf8'))[0],path.join(app,'App','CatCursorCompact.exe'));
+});

@@ -1,10 +1,10 @@
 # Cat Cursor Compact
 
-**6.0.1 · Windows 11 x64**
+**6.0.2 · Windows 11 x64**
 
 A little cat follows your pointer, bats at clicks and curls up when you stop moving. Pick one of 17 coats, paint your own in Coat Studio or let your favorites take turns.
 
-[**Download 6.0.1 for Windows · 444.7 MB**](https://github.com/Jonarella09/cat-cursor-compact/releases/download/v6.0.1/CatCursor-6.0.1-Setup-x64.zip) · [Preview the coats](https://jonarella09.github.io/cat-cursor-compact/) · [Release notes](https://github.com/Jonarella09/cat-cursor-compact/releases/tag/v6.0.1) · [Build and test](BUILDING.md)
+[**Download 6.0.2 for Windows · 444.7 MB**](https://github.com/Jonarella09/cat-cursor-compact/releases/download/v6.0.2/CatCursor-6.0.2-Setup-x64.zip) · [Preview the coats](https://jonarella09.github.io/cat-cursor-compact/) · [Release notes](https://github.com/Jonarella09/cat-cursor-compact/releases/tag/v6.0.2) · [Build and test](BUILDING.md)
 
 ## Get started
 
@@ -13,7 +13,15 @@ A little cat follows your pointer, bats at clicks and curls up when you stop mov
 3. Exit any older cat from its tray menu. In **Cat Cursor Compact**, open **Cat Cursor with dot.exe** or use **App/CatCursorCompact.exe** to keep the Windows arrow. The app takes about 541 MB. Keep the folder together, including **Installed files.json**.
 4. Right-click the black cat in the notification area. Under **Windows**, choose whether to launch at sign-in or create shortcuts.
 
+## Find Cat Cursor in Windows Search
+
+Press the Windows key and type **Cat Cursor**. Setup creates the shortcut for your Windows account. If you move the folder, open the app from the new folder once. Cat Cursor checks the shortcut when it starts. Windows can take a moment to refresh the result.
+
+To keep the shortcut off, open **Cat Cursor → Windows** and turn off **Start menu shortcut**. Earlier versions didn't save this preference. A missing shortcut gets created the first time you update to 6.0.2. Desktop shortcuts and automatic sign-in stay separate.
+
 ## Keep your cats
+
+From **6.0.1**, close Coat Studio and select **Updates → Check now → Install fix** on each PC.
 
 From **5.0.1**, save and close Coat Studio and choose **Updates → Check now → Upgrade now**. The updater verifies the download, transfers your settings and checks the restart. It reclaims matching program files and leaves personal files in the previous folder.
 

@@ -1,10 +1,15 @@
-Cat Cursor Compact 6.0.1
+Cat Cursor Compact 6.0.2
 Windows 11 x64  /  Offline setup
 
 Extract the whole ZIP to a new writable folder. Keep the old copy for now.
 Open Prepare Cat Cursor.exe and select Start. Setup checks each file and
 places Cat Cursor Compact beside the installer. If setup stops, try Open log.
 Do not put a new kit on top of an older installation.
+
+Press the Windows key and type Cat Cursor to open settings. The shortcut
+belongs to your Windows account. To remove it, switch off Start menu
+shortcut in the app's Windows tab. Later launches respect that setting.
+From 6.0.1, choose Updates > Check now > Install fix for in-place upgrades.
 
 Save any Studio work and exit the old cat from the tray. In Cat Cursor Compact,
 open Cat Cursor with dot.exe to show a marker or App\CatCursorCompact.exe

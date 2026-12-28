@@ -143,7 +143,7 @@ internal static class ReleaseChecks{
         if((patch with{Version=new(5,1,0)}).Kind(version)!="Feature update"||next.Kind(version)!="Major upgrade")throw new Exception("Classification");
         foreach(var invalid in new[]{"5.01.1","0.1.1","6.0","6.0.0.1","6.1.1-preview","6.0.0 ","6.99999.0"})
             if(StableRelease.ParseVersion(invalid,out _))throw new Exception("Invalid version accepted");
-        using var important=JsonDocument.Parse("""[{"tag_name":"v6.0.2","draft":false,"prerelease":false,"body":"<!-- cat-cursor:important -->","assets":[{"name":"CatCursor-6.0.2-Setup-x64.zip","size":250,"state":"uploaded"}]}]""");
+        using var important=JsonDocument.Parse("""[{"tag_name":"v6.0.3","draft":false,"prerelease":false,"body":"<!-- cat-cursor:important -->","assets":[{"name":"CatCursor-6.0.3-Setup-x64.zip","size":250,"state":"uploaded"}]}]""");
         if(StableRelease.Find(important.RootElement,StableRelease.Official,StableRelease.Current,majorOnly:true)!=null)throw new Exception("Unexpected alert");
         var fix=StableRelease.Find(important.RootElement,StableRelease.Official,StableRelease.Current,majorOnly:true,important:true);
         if(ReleaseProbe.Decode(ReleaseProbe.Encode(fix)) is not {Important:true}||StableRelease.Find(important.RootElement,"elsewhere/repo",StableRelease.Current,majorOnly:true,important:true)!=null)throw new Exception("Publisher markers");

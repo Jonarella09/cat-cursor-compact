@@ -297,7 +297,7 @@ internal static class CoatTransfer
         var prefs=Capture(six,6).Appearance;
         Assert(prefs is {Hz:144,DotColor:123456,ExtendedStride:true,Skin:"Custom",NormalSize:77} && prefs.Pointer==default);
         Assert(ReadCat(Path.Combine(six,Names[0])).Marks.SequenceEqual(cat.Marks)&&File.ReadAllText(Path.Combine(six,workspace))==root);
-        Console.WriteLine("Transferred a 5.0.1 fixture to 6.0.1 with the painted coat, dot color, sizes and longer stride.");
+        Console.WriteLine("Transferred a 5.0.1 fixture to 6.0.2 with the painted coat, dot color, sizes and longer stride.");
         var rollback=old+"-previous";
         Directory.Move(old,rollback);
         try{
@@ -357,11 +357,11 @@ internal static class CoatTransfer
         new RotationPlan(1,RotationMode.Daily,[Coat.Tora],["Amber"]).Save(old);
         File.WriteAllText(Path.Combine(old,"Important alerts.on"),"1");
         var full=Capture(old,6);
-        var patchSix=Dir(Path.Combine(root,"6.0.1","App"));
-        Migrate(old,patchSix,new Version(6,0,0),StableRelease.Current,handoff);
+        var patchSix=Dir(Path.Combine(root,"6.0.2","App"));
+        Migrate(old,patchSix,new Version(6,0,1),StableRelease.Current,handoff);
         Confirm(old,patchSix,6);CatLibrary.AssertRestored(patchSix);
         Assert(RotationPlan.Load(patchSix)?.Mode==RotationMode.Daily);
-        Console.WriteLine("Preview to 6.0.1 retained all saved cats, favorites and daily rotation.");
+        Console.WriteLine("6.0.1 to 6.0.2 retained all saved cats, favorites and daily rotation.");
         Atomic(handoff,JsonSerializer.SerializeToUtf8Bytes(full),true);
         Restore(Offer(handoff,fresh,7)!,fresh);
         Confirm(old,fresh,6);

@@ -46,7 +46,7 @@ void logEvent(const wchar_t* message,DWORD code){
     if(GetFileInformationByHandle(f,&info)&&info.nNumberOfLinks==1&&!(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)){
         SYSTEMTIME t{};GetSystemTime(&t);
         wchar_t line[512];
-        swprintf_s(line,L"%04u-%02u-%02uT%02u:%02u:%02uZ  setup 6.0.1 window code=%lu kitChars=%zu  %.300s\r\n",
+        swprintf_s(line,L"%04u-%02u-%02uT%02u:%02u:%02uZ  setup 6.0.2 window code=%lu kitChars=%zu  %.300s\r\n",
             t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute,t.wSecond,code,root.size()-1,message);
         char utf8[2048];DWORD written=0;
         int n=WideCharToMultiByte(CP_UTF8,0,line,-1,utf8,sizeof(utf8),nullptr,nullptr);
@@ -82,7 +82,7 @@ void update(Mode state){
     }else if(mode==Done){
         pct=100;
         text(header,L"Your cat is ready");
-        text(copy,L"Open the Cat Cursor Compact folder and double-click Cat Cursor with dot.exe to start.");
+        text(copy,L"Search for Cat Cursor in Start, or open Cat Cursor with dot.exe in the Cat Cursor Compact folder.");
         text(phase,L"Ready to use");text(level,L"100%");text(go,L"Open folder");text(cancel,L"Close");
         text(footer,L"Keep the App folder beside the launcher.");
     }else{
@@ -175,7 +175,7 @@ void start(){
     STARTUPINFOW si{};si.cb=sizeof(si);
     si.dwFlags=STARTF_USESTDHANDLES;si.hStdOutput=si.hStdError=write;si.hStdInput=input;
     PROCESS_INFORMATION pi{};
-    wstring cmd=L"\""+exe+L"\" \""+js+L"\"";
+    wstring cmd=L"\""+exe+L"\" \""+js+L"\" --interactive-install";
     SetEnvironmentVariableW(L"NODE_OPTIONS",nullptr);SetEnvironmentVariableW(L"NODE_PATH",nullptr);
     BOOL ok=CreateProcessW(exe.c_str(),cmd.data(),nullptr,nullptr,TRUE,CREATE_SUSPENDED|CREATE_NO_WINDOW,nullptr,dir.c_str(),&si,&pi);
     auto error=GetLastError();
@@ -234,7 +234,7 @@ LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
         background=CreateSolidBrush(contrast?GetSysColor(COLOR_WINDOW):paper);
         brand=label();version=label(SS_RIGHT);header=label();copy=label();
         phase=label(SS_ENDELLIPSIS);level=label(SS_RIGHT);footer=label();
-        text(brand,name);text(version,L"6.0.1  ·  Offline setup");
+        text(brand,name);text(version,L"6.0.2  ·  Offline setup");
         auto make=[&](int id){return CreateWindowExW(0,L"BUTTON",L"",WS_VISIBLE|WS_CHILD|WS_TABSTOP|BS_OWNERDRAW,
                                                   0,0,0,0,h,(HMENU)(INT_PTR)id,nullptr,nullptr);};
         go=make(IDOK);cancel=make(IDCANCEL);openLog=make(logId);text(openLog,L"Open log");layout();update(Intro);

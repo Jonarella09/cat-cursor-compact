@@ -11,6 +11,7 @@ internal static class Program
         try {
             Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+            if(args is ["--register-start"])return CatLinks.Register();
             if(args is ["--link-test",var linkDir])return CatLinks.Test(linkDir);
             if(args is [CatLinks.Command]){
                 nint live=FindWindowW(null,"Cat Cursor overlay");
@@ -607,6 +608,7 @@ internal static class Program
         started=true;
         window.Start(!(blocked||paused));
         UpdateMode();
+        if(!trial&&!verify)CatLinks.OnLaunch();
         using var watcher=trial||verify?null:new ReleaseWatch(tray,releaseZip,()=>!window.IsLocked&&!paused&&!blocked,Warn);
         if(imported is {Marks.Length:>0,MapOnly:false})PaintPlan.Start(window.Handle,(uint)Environment.ProcessId);
         alert=watcher;

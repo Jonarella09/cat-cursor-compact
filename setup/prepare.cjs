@@ -54,6 +54,15 @@ function install(){
         verify(src,list,false);
         report(98,'Placing Cat Cursor beside the installer');
         fs.renameSync(src,live);
+        // Only the interactive installer owns a final path here. In-app updates
+        // stage in a temporary directory and register after the verified swap.
+        if(process.argv[2]==='--interactive-install'){
+            report(99,'Checking the Start menu shortcut');
+            const app=join(live,'App');
+            const child=require('node:child_process').spawnSync(join(app,'CatCursorCompact.exe'),['--register-start'],
+                {cwd:app,windowsHide:true,timeout:12000,stdio:'ignore'});
+            if(child.status!==0)report(99,'Could not register the Start menu shortcut. Try the Windows tab in Cat Cursor.');
+        }
     }
     report(100,'Ready to use');
 }

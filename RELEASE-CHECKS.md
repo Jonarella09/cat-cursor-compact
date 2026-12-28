@@ -1,4 +1,15 @@
-# Cat Cursor Compact 6.0.1 release checks
+# Cat Cursor Compact 6.0.2 release checks
+
+## Start and Windows Search
+
+- Interactive setup verifies the app before registering a per-user Start menu shortcut. The update worker waits for the final location. The app checks the shortcut once per launch on a separate thread.
+- The link test exercises first setup, a matching shortcut without a rewrite, a missing link, an existing older path, a missing older path, an explicit opt-out, re-enabling and a conflicting shortcut. It runs in an isolated folder.
+- Eight setup cases cover the interactive and update paths, repeated installation, incomplete or modified downloads and protection of existing folders.
+- Upgrade fixtures cover 5.0.1 and 6.0.1. The installer and updater preserve the existing data layout. The 6.0.1 kit still supplies the binary dependencies for a source rebuild.
+- Windows controls Search results. Script policy, restricted Start folders, a conflicting link or a slow catalog refresh can affect discovery. Check with Get-StartApps and with a real search after the upgrade.
+- Follow up on managed and redirected Windows profiles, a second physical PC and system search policies. Keep the earlier hardware and motion checklist below.
+
+## 6.0.1 release baseline
 
 ## Scope and evidence
 

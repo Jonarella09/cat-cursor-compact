@@ -285,9 +285,9 @@ internal sealed class ReleasePage:CanvasPanel {
         var v=StableRelease.Current;
         if(patch)v=new(v.Major,v.Minor,v.Build+1);
         found=new(v,"v"+v,StableRelease.Official,StableRelease.Package(v),[
-            "Try 12 pointer shapes on light and dark backgrounds.",
-            "Save favorite cats and set a rotation schedule.",
-            "Set a different coat, size or behavior per app."]);
+            "Find Cat Cursor in Start and Windows Search after setup.",
+            "Repair missing or outdated shortcuts when the app opens.",
+            "Turn the Start menu shortcut off in Windows settings to keep it off."]);
         Message(Describe(found));ShowLinks();
         if(notes.Top<Details(null,U(111))+U(8)||download.Visible!=patch||patch&&download.Text!="Install fix")throw new Exception("Unexpected release action.");
     }
