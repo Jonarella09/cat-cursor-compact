@@ -26,6 +26,25 @@ internal sealed class BusyGate
     internal bool IsAvailable=>wait!=0&&starting!=0;
 }
 
+// Keep reading intent even when the user disables the visual roll.
+internal struct ScrollIntent {
+    long last;
+    bool pending;
+    internal bool Observe(bool zoom,bool animate){
+        if(zoom)return false;
+        pending=true;
+        return animate;
+    }
+    internal bool Update(long now,bool wheel,bool buttons,bool moved,bool current){
+        bool scrolled=pending||wheel;
+        pending=false;
+        if(buttons)last=0;
+        if(scrolled)last=now;
+        if(!scrolled&&!buttons&&!moved)return current;
+        return last!=0&&now-last<System.Diagnostics.Stopwatch.Frequency*2;
+    }
+}
+
 internal sealed partial class Renderer
 {
     internal bool ReadingMode,Loading,AutoRest,AfterScroll;
@@ -47,8 +66,8 @@ internal sealed partial class Renderer
         key=0;
         bool loading=Loading&&IdleSeconds>=.08;
         if(IdleSeconds<.06||!ReadingMode&&!AutoRest)staySeated=false;
-        bool read=(AutoRest||ReadingMode)&&(IdleSeconds>=4.4||staySeated);
-        if(read)staySeated=true;
+        bool read=TypingNow||(AutoRest||ReadingMode)&&(IdleSeconds>=4.4||staySeated);
+        if(read&&!TypingNow)staySeated=true;
         if(!loading&&!read&&seat<=0)return false;
 
         lay=0;releasing=false;
@@ -73,7 +92,7 @@ internal sealed partial class Renderer
         // entering or leaving a wait while already seated.
         int length=loading?96:160;
         double period=loading?3.2:4;
-        if(AutoRest&&!loading)seatPhase=Max(0,IdleSeconds-4.78)/period;
+        if(AutoRest&&!loading&&!TypingNow)seatPhase=Max(0,IdleSeconds-4.78)/period;
         else seatPhase+=dt/period;
         seatPhase-=Floor(seatPhase);
         State=loading?13:12;

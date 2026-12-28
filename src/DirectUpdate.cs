@@ -7,6 +7,20 @@ internal static partial class DirectUpdate
     internal static bool Allowed(Version v,string name)=>name==Bundle||name==StableRelease.Package(v);
     internal static bool Supports(StableRelease? candidate)=>candidate is {Zip:not null}&&
         candidate.Source==StableRelease.Official&&Allowed(candidate.Version,candidate.Zip)&&candidate.Tag=="v"+candidate.Version;
+    // Both 5.0.1 and 6.0 relaunch the overlay with no arguments or just --dot.
+    // Inspect the worker's mutex without acquiring it or delaying startup.
+    const string UpdateMutex=@"Local\CatCursorUpdate_68F90817";
+    internal static bool InProgress(string name=UpdateMutex){
+        try{
+            if(!Mutex.TryOpenExisting(name,out var worker))return false;
+            worker.Dispose();
+            return true;
+        }catch(Exception e)when(e is IOException or UnauthorizedAccessException){return false;}
+    }
+    static string? SetupDirectory(string folder,Guid id){
+        string temp=Path.Combine(Path.GetFullPath(folder),"CatSetup-"+id.ToString("N"));
+        return Path.Combine(temp,Kit).Length<144?temp:null;
+    }
     static int launching;
     internal static async void Launch(StableRelease release){
         if(!Supports(release)||release.Version<=StableRelease.Current)return;
@@ -24,13 +38,13 @@ internal static partial class DirectUpdate
                    new DriveInfo(saved[..3]).DriveType==DriveType.Fixed&&Directory.Exists(saved)&&Room(saved))
                     work=Path.GetFullPath(saved);
             }
-            if(!Room(work)||work.Length>84){
+            if(!Room(work)||SetupDirectory(work,Guid.Empty)==null){
                 using var picker=new FolderBrowserDialog{
                     Description="Choose a short folder with 4 GB free for temporary setup files. Cat Cursor will stay in its original location.",
                     UseDescriptionForTitle=true,ShowNewFolderButton=true};
                 if(picker.ShowDialog()!=DialogResult.OK)return;
                 work=picker.SelectedPath;
-                if(!Room(work)||work.Length>84)throw new IOException("Please choose a short path with at least 4 GB free.");
+                if(!Room(work)||SetupDirectory(work,Guid.Empty)==null)throw new IOException("Please choose a short path with at least 4 GB free.");
             }
             if(Path.GetFullPath(work).StartsWith(Directory.GetParent(baseDir)!.FullName,StringComparison.OrdinalIgnoreCase))
                 throw new IOException("Choose a setup folder outside this copy of Cat Cursor.");
@@ -101,7 +115,7 @@ internal static partial class DirectUpdate
     }
     [STAThread]
     internal static int Run(int owner,Version version,string package,string work){
-        using var single=new Mutex(true,@"Local\CatCursorUpdate_68F90817",out bool first);
+        using var single=new Mutex(true,UpdateMutex,out bool first);
         if(!first){MessageBox.Show("An update is already in progress.","Cat Cursor");return 2;}
         Application.EnableVisualStyles();
         using var form=new ProgressWindow(owner,version,package,work);
@@ -169,6 +183,13 @@ internal static partial class DirectUpdate
     }
 
     internal static int Test(){
+        string testMutex=UpdateMutex+"_"+Guid.NewGuid().ToString("N");
+        using(var worker=new Mutex(false,testMutex))
+            Require(InProgress(testMutex),"Updater restart was not detected.");
+        Require(!InProgress(testMutex),"Updater probe retained a handle.");
+        string longest=@"C:\"+new string('x',75);
+        Require(SetupDirectory(longest,Guid.Empty)!=null&&SetupDirectory(longest+"x",Guid.Empty)==null,
+                "Expected the setup kit path to fit in 143 characters.");
         int count=0;
         void Reject(Action action){
             try{action();}catch(InvalidDataException){count++;return;}

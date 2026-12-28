@@ -1,0 +1,6 @@
+*.br binary
+*.ico binary
+*.bin binary
+*.png binary
+*.woff2 binary
+src/solver11.js -text

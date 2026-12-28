@@ -1,86 +1,29 @@
-Cat Cursor Compact 5.0.1 Direct
-Windows 11 x64   /   Stable release
+Cat Cursor Compact 6.0.1
+Windows 11 x64  /  Offline setup
 
-1. In File Explorer, use Extract All. Keep the whole folder together
-   somewhere you can save files, such as Documents.
-2. Open Cat Cursor with dot.exe. The coral dot marks the click point.
-   To keep the normal arrow, open App\CatCursorCompact.exe instead.
-3. Right-click the cat in the notification area to open Cat Cursor.
-   Double-click the tray icon to pause. Choose Exit to close the app.
+Extract the whole ZIP to a new writable folder. Keep the old copy for now.
+Open Prepare Cat Cursor.exe and select Start. Setup checks each file and
+places Cat Cursor Compact beside the installer. If setup stops, try Open log.
+Do not put a new kit on top of an older installation.
 
-The desktop app includes .NET and saves beside itself. It does not
-install a driver or run a service. It runs on your signed-in desktop.
-It is unsigned. If you cannot verify its source,
-do not run it. Keep Windows security protections enabled.
+Save any Studio work and exit the old cat from the tray. In Cat Cursor Compact,
+open Cat Cursor with dot.exe to show a marker or App\CatCursorCompact.exe
+to keep the Windows arrow. Keep the whole Cat Cursor Compact folder together.
+Leave Installed files.json in place for future updates.
 
-Start with Windows
-In Movement, enable Start with Windows to open the app after you sign
-in. The switch applies to your account and remembers the cursor dot.
-Turn it off before removing the app. If you move the folder, turn it
-on in the new location. Windows Settings > Apps > Startup can also
-disable the app. It does not run on the sign-in screen.
+Switching from a preview
+Save a backup via Search & tools > Back up settings before switching.
+Accept the transfer if offered. Otherwise use Search & tools > Restore.
+Check your coat, app rules, Windows startup and shortcuts before retiring
+the old folder. Settings and artwork stay local to each copy.
 
-Coats
-Choose Tora for a soft ginger saddle, white blaze, pink nose and amber eyes.
-Select a cat or tap its tile again to play a short action in the banner.
-Choose Dot color to pick a color or enter a hex code. Original coral
-is #FF5132. Apply changes the active dot. Turn on Cursor dot under
-Movement to use it if you normally keep the Windows arrow.
+Find the cat in the notification area
+Open Cat Cursor to pick a coat. Press Ctrl+P to try the marker. Press Ctrl+K
+to search or make a backup. Under Windows, start the cat at sign-in and
+manage shortcuts. Under Updates, choose Check now to view stable releases.
 
-Cat size
-Choose Cat size from the tray or press Ctrl+4 in Cat Cursor.
-Drag to preview on the pointer or type 15 to 115. Everyday defaults
-to 100%. Detected menus default to 58%. Both use the original cat
-as 100%. Set them equal to keep the same size when menus open.
-
-Updates
-Choose Updates or press Ctrl+5. The app checks the official channel
-github.com/Jonarella09/cat-cursor-compact after startup and about
-once an hour. Turn off automatic checks in Updates if you prefer.
-Check now lists the latest stable release and its changes. Select
-Install fix, Update now or Upgrade now to install the official ZIP.
-Only a new major version triggers an automatic notification.
-Close Coat Studio and allow 4 GB free in your temporary folder.
-After the new copy starts and settings checks pass, Cat Cursor
-removes verified old program files. It keeps personal files and
-changed files in the previous folder. A failed restart triggers
-rollback. Keep Installed files.json beside the App folder.
-Choose All releases to browse published previews on GitHub.
-An alternative GitHub source is used only for manual checks.
-Choose Reset to switch manual checks back to the official channel.
-
-Movement
-The refresh-rate cap follows your display by default. Choose a lower
-rate on slower machines. You can switch off the dot, change the stride,
-or set exclusions in App rules. Close the app before playing games
-that prohibit overlays. After a forced shutdown, reapply your pointer
-scheme in Mouse Properties > Pointers if the dot remains.
-
-Coat Studio
-Open Coat pattern or Try a palette to compare five colors beside each
-name before choosing. The swatches follow the editor's color order.
-Open Coat Studio in the tray menu. Press F to fill a part with the
-selected brush color. Head and ears colors the full area in one step.
-A fill replaces the markings on those parts. Ctrl+Z undoes a fill.
-Drag to paint. Use the eraser to reveal the original coat.
-Press G for views, 4 to paint the seated cat from behind, End for the
-underside, Home for the front. Press 1 to stand.
-Right-drag to orbit. Ctrl + wheel zooms. Middle-drag pans.
-Press V to compare with the actual cursor. P toggles the desktop preview.
-Press C for brush color or F1 for the shortcut list.
-
-Save and apply replaces App\My cat.json and switches to your design.
-To move a coat, choose Updates > Import coat and open My cat.json
-in your older App folder. Replacing a design makes a dated backup.
-Direct updates transfer your saved coat, appearance, rules, theme
-and automatic-check preference when switching versions. Keep the old
-folder until you've checked the new copy. A separate download from
-the web does not create a snapshot. Do not copy My cat.paint.
-Use RC9 or newer to edit designs with whole-part fills.
-
-For a clean copy use the original ZIP. A used folder can contain
-private app rules, settings, artwork and local diagnostic files.
-The Windows x64 build has not been validated on Arm hardware.
+The executables are unsigned. Only share the original, unused ZIP.
+Your installed folder can include private artwork, rules and local settings.
 
 Original cat artwork and motion reference by @bitan_builds
 https://cat-cursor-xi.vercel.app/#play

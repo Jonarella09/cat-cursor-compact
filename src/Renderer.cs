@@ -3,6 +3,8 @@ using static System.Math;
 internal sealed partial class Renderer : IDisposable
 {
     public const int Size=180;
+    const int InitialHeading=56;
+    internal const int InitialIdleHeading=((InitialHeading+1)>>1)&31;
     const double Depth=.374606593415912, DrawScale=1.16, Reach=41.8*DrawScale;
     const double RestReach=Reach+10, Step=Tau/64;
     public int OffsetX {get;private set;}
@@ -38,7 +40,15 @@ internal sealed partial class Renderer : IDisposable
     }
     static int Map(int h,int first,int count,int k)=>first*64+h*count+k;
     static int Index(double phase,int count)=>(int)(phase*count+.5)%count;
-    public void Reset(){stage=0;holdReach=0;initialized=settled=false;previousPixels=0;VisualKey=FrameKey=-1;IdleSeconds=0;ResetGestures();}
+    int resumeHeading=-1;
+    // Retain only the last displayed direction across a hidden system cursor.
+    // Never replay a held gesture or move from the old screen position.
+    internal void HidePointer(){
+        int direction=initialized?heading:resumeHeading;
+        Reset();
+        resumeHeading=direction;
+    }
+    public void Reset(){lean=glance=TapAmount=TapTime=0;resumeHeading=-1;stage=0;holdReach=0;initialized=settled=false;previousPixels=0;VisualKey=FrameKey=-1;IdleSeconds=0;ResetGestures();}
 
     void Press(Tap tap)
     {
@@ -100,6 +110,7 @@ internal sealed partial class Renderer : IDisposable
     // sum of squared stride and twice squared height differences at the baked phases.
     static ReadOnlySpan<byte> WalkToRun=>[2,2,3,13,13,13,13,13,13,13,14,14,15,2,2,2,3,3,3,3,3,13,13,13,14,14,14,2];
     static ReadOnlySpan<byte> RunToWalk=>[14,15,16,17,18,18,19,19,5,6,6,6,7,8,9,10,11,12,26,27];
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
     public unsafe bool Render(nint pixels,double dtSeconds,int screenX,int screenY,double dpiScale,
         bool leftDown,bool rightDown,bool menu,int edges,int wheel=0,bool horizontal=false)
     {
@@ -107,7 +118,10 @@ internal sealed partial class Renderer : IDisposable
         double dt=Clamp(dtSeconds,.0001,settled?1.0/60:.05),scale=dpiScale;
         if(!initialized||Abs(lastScale-scale)>.0001||Abs((double)x-prevX)+Abs((double)y-prevY)>1900*scale){
             if(!initialized){
-                angle=goal=-PI/4;heading=56;(headSin,headCos)=SinCos(angle);
+                if(resumeHeading>=0){
+                    heading=resumeHeading;resumeHeading=-1;angle=goal=Wrap(heading*Step);
+                }else{heading=InitialHeading;angle=goal=(InitialHeading-64)*Step;}
+                (headSin,headCos)=SinCos(angle);
                 grip=wasL=wasR=wasMenu=false;paw=next=second=third=default;
                 menuEase=gripWeight=dragTime=0;Zoom=Sizes.Normal*.01;
                 ResetGestures();
@@ -143,6 +157,7 @@ internal sealed partial class Renderer : IDisposable
         AdvanceCarry(dt,x,y,scale,menu||leftDown||rightDown||paw.Side!=0||wheel!=0||edges!=0&&edges!=2||Playing,dtSeconds);
         wasL=leftDown;wasR=rightDown;wasMenu=menu;
         bool compact=menu||SampleMenuSize;
+        if(TypingNow)menu=false; // Stay small over text, but allow the seated animation.
         menuEase+=((compact?1:0)-menuEase)*Blend(dt,.06);
         if(Abs(menuEase-(compact?1:0))<.006)menuEase=compact?1:0;
         Zoom=Sizes.Normal*.01+(Sizes.Menu-Sizes.Normal)*.01*menuEase;
@@ -251,6 +266,9 @@ internal sealed partial class Renderer : IDisposable
             double reach=amount*Min(1,30/Max(1,Sqrt(ax*ax+ay*ay)));
             px+=reach*ax;py+=reach*ay;
         }
+#if CAT_LAB
+        if(studyFrame>=0)key=studyFrame<28?Map(heading,1,28,studyFrame):Map(heading,29,20,studyFrame-28);
+#endif
         var face=Bank.Face;
         int variant=face.Choose(key,dt,tx,tz,vx,vz,angle,moved||stepWindow>0);
         int level=ReachLevel(key,variant,dt);
@@ -267,18 +285,22 @@ internal sealed partial class Renderer : IDisposable
                 Bank.Bounds=cachedBounds;
             }else{
                 Span<uint> output=surface==null?target:surface.Source;
-                if(key>=FineBank.Start){
+                bool combined=variant!=0&&face.Generated;
+                bool fullReach=level!=0&&!Orange;
+                if(fullReach){DrawWorker.Get(16,(key-1856)*2+level-1,Bank.Source,output,out dx,out dy,out var reachBox);Bank.Bounds=reachBox;}
+                else if(combined){DrawWorker.Get(17,key*12+variant-1,Bank.Source,output,out dx,out dy,out var gazeBox);Bank.Bounds=gazeBox;}
+                else if(key>=FineBank.Start){
                     Bank.Fine.Draw(key,previousPixels==pixels&&pool?.Skipped!=true?VisualKey:-1,output,out dx,out dy,out var boxFine);
                     Bank.Bounds=boxFine;
                 }else if(key>=DozeStart)ExpandDoze(key,output);
                 else if(key>=Atlas.Total)ExpandCarry(key,output);
                 else Bank.Decode(key,output,out dx,out dy,previousPixels==pixels&&pool?.Skipped!=true?VisualKey:-1);
-                if(variant!=0){
+                if(variant!=0&&!combined){
                     var box=Bank.Bounds;
                     face.Apply(key,variant,output,ref box);
                     Bank.Bounds=box;
                 }
-                if(level!=0)ApplyReach(key,level,output);
+                if(level!=0&&!fullReach)ApplyReach(key,level,output);
                 if(surface!=null)surface.Paint(key,compositeVariant,dx,dy,Bank.Bounds,target);
                 if(pool!=null){
                     // A restored frame did not advance the idle/read material canvas.
@@ -287,7 +309,26 @@ internal sealed partial class Renderer : IDisposable
             }
             previousPixels=pixels;VisualKey=key;Variant=compositeVariant;FrameChanges++;
         }
+        if(Opacity==0&&NextWakeSeconds==0){Bank.Fur?.Pool?.OnHidden();DrawWorker.Hide();}
+        if(VisualKey>=FineBank.Land&&VisualKey<FineBank.Tail&&!Bank.Fine.StoresLand){
+            int prediction=PredictLanding(1.0/Max(1,MotionHz));
+            if(prediction>=FineBank.Land&&prediction<FineBank.Tail&&prediction!=VisualKey)NextPose.Land(prediction-FineBank.Land,Bank.Source);
+        }
         FrameKey=logical;
+        if(TypingNow||TapAmount>0){
+            TapTime+=dt;
+            if(State!=12||!free)TapAmount=0;
+            else TapAmount=Clamp(TapAmount+(TypingNow&&seat>.68?dt/.14:-dt/.13),0,1);
+            if(TapAmount==0)TapTime=0;
+        }
+        if(lean!=0||glance!=0){
+            double wanted=free&&State==0&&!Loading&&!Playing&&IdleSeconds>=.4?glance:0;
+            lean+=(wanted-lean)*Blend(dt,.033);
+            if(Abs(lean)<.0001&&wanted==0)lean=0;
+            px-=lean*4.6*cs;
+            py+=lean*4.6*sn*Depth;
+        }
+        ProjectHeading(free,logical);
         OffsetX=(int)Round((px+dx)*s);
         OffsetY=(int)Round((py+dy)*s);
         settled=!CarryActive&&!weightMoving&&!(samples==1&&stillFor<.020)&&!face.Settling&&paw.Side==0&&strength==0&&rollTuck==0&&!(releasing&&lay>0)&&menuEase==(compact?1:0)&&gripWeight==(grip?1:0)
@@ -297,7 +338,10 @@ internal sealed partial class Renderer : IDisposable
             if(NextWakeSeconds==0&&!leftDown&&!rightDown&&Opacity!=0)NextWakeSeconds=.1;
         }
         FractionX=FractionY=0;
-        if(free&&!settled&&gait!=2&&speed<170&&Abs(angVel)<3){
+        if(lean!=0&&free){
+            double k=Ease(0,.04,Abs(lean));
+            FractionX=(float)(k*((px+dx)*s-OffsetX));FractionY=(float)(k*((py+dy)*s-OffsetY));
+        }else if(free&&!settled&&gait!=2&&speed<170&&Abs(angVel)<3){
             double k=(1-Ease(90,170,speed))*(1-Ease(.14,.29,quiet));
             FractionX=(float)(k*((px+dx)*s-OffsetX));FractionY=(float)(k*((py+dy)*s-OffsetY));
         }
@@ -305,6 +349,3 @@ internal sealed partial class Renderer : IDisposable
     }
     public void Dispose(){reachFile?.Dispose();DropCarryBank();doze?.Dispose();Bank.Dispose();}
 }
-
-
-

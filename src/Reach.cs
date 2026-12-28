@@ -34,12 +34,11 @@ internal sealed partial class Renderer {
 
 internal sealed class ReachFile:IDisposable {
     const int Count=2560;
-    readonly SafeFileHandle file;
-    readonly int[] offsets=new int[Count+1];
+    readonly Packed.Info file;
     readonly uint[] palette;
     readonly byte[] hot;
     public ReachFile(bool tabby,CoatSource coat){
-        file=File.OpenHandle(Path.Combine(AppContext.BaseDirectory,tabby?"OrangeReach.frames":"Reach.frames"),FileMode.Open,FileAccess.Read,FileShare.Read,FileOptions.RandomAccess);
+        file=Packed.OpenHandle(Path.Combine(AppContext.BaseDirectory,tabby?"OrangeReach.frames":"Reach.frames"),FileMode.Open,FileAccess.Read,FileShare.Read,FileOptions.RandomAccess);
         try{
             Span<byte> header=stackalloc byte[12];
             Read(0,header);
@@ -47,13 +46,13 @@ internal sealed class ReachFile:IDisposable {
             if(!header[..4].SequenceEqual("RCH1"u8)||BitConverter.ToInt32(header[4..])!=Count||colors is <1 or >65536)
                 throw new InvalidDataException("Invalid reach header");
             palette=new uint[colors];
-            Read(12,MemoryMarshal.AsBytes(offsets.AsSpan()));
-            Read(12+offsets.Length*4,MemoryMarshal.AsBytes(palette.AsSpan()));
+            if(file.count!=Count)throw new InvalidDataException("Record count");
+            Read(12+(file.count+1)*4,MemoryMarshal.AsBytes(palette.AsSpan()));
             Coats.Recolor(palette,coat);
-            if(offsets[0]!=12+(offsets.Length+palette.Length)*4||offsets[^1]!=RandomAccess.GetLength(file))throw new InvalidDataException("Incomplete reach data");
+            if(file.prefix!=12+((file.count+1)+palette.Length)*4)throw new InvalidDataException("Incomplete reach data");
             int cap=0;
             for(int i=0;i<Count;i++){
-                int len=offsets[i+1]-offsets[i];
+                int len=file.Size(i);
                 if(len is <8 or >16000||(len&3)!=0)throw new InvalidDataException("Invalid reach frame");
                 cap=Max(cap,len);
             }
@@ -62,15 +61,15 @@ internal sealed class ReachFile:IDisposable {
     }
     void Read(int offset,Span<byte> target){
         while(!target.IsEmpty){
-            int n=RandomAccess.Read(file,target,offset);
+            int n=Packed.Read(file,target,offset);
             if(n<=0)throw new EndOfStreamException();
             target=target[n..];offset+=n;
         }
     }
     public void Apply(int key,int level,Span<uint> pixels,ref Rectangle box){
         int i=(key-1856)*2+level-1;
-        var bytes=hot.AsSpan(0,offsets[i+1]-offsets[i]);
-        Read(offsets[i],bytes);
+        var bytes=hot.AsSpan(0,file.Size(i));
+        file.Record(i,bytes);
         var merged=Rectangle.Union(box,new Rectangle(bytes[0],bytes[1],bytes[2],bytes[3]));
         if(merged.Width is <1 or >171||merged.Height is <1 or >149||merged.Right>180||merged.Bottom>180)throw new InvalidDataException("Invalid reach bounds");
         box=merged;

@@ -11,7 +11,11 @@ internal sealed class CatScene:Control
     readonly System.Diagnostics.Stopwatch time=new();
     [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="SystemParametersInfoW")]
     static extern bool Animations(uint flag,uint parameter,out int enabled,uint options);
-    internal void SetDot(int value){rgb=value;Invalidate();}
+    Bitmap? pointer;
+    internal void SetDot(int value,DotLook look=default){
+        rgb=value;
+        pointer?.Dispose();pointer=look.Classic?null:look.Image(value,96);Invalidate();
+    }
     protected override void OnVisibleChanged(EventArgs e){
         base.OnVisibleChanged(e);
         if(!Visible)Stop();
@@ -83,7 +87,7 @@ internal sealed class CatScene:Control
         }else if(caption==status)return;
         caption=status;AccessibleName=name+". "+caption;Invalidate();
     }
-    protected override void Dispose(bool disposing){if(disposing){Stop();timer.Dispose();art?.Dispose();}base.Dispose(disposing);}
+    protected override void Dispose(bool disposing){if(disposing){Stop();timer.Dispose();art?.Dispose();pointer?.Dispose();}base.Dispose(disposing);}
     protected override void OnPaint(PaintEventArgs e){
         int u(double n)=>this.U(n);
         var g=e.Graphics;g.Clear(T.Paper);g.SmoothingMode=SmoothingMode.AntiAlias;
@@ -143,10 +147,13 @@ internal sealed class CatScene:Control
             g.InterpolationMode=InterpolationMode.HighQualityBicubic;
             g.DrawImage(art,new Rectangle(cx-size/2,h/2-size/2+u(3),size,size));
         }
-        // Show the active color with the same light and dark rim as the cursor.
-        Dot(Color.FromArgb(23,25,39),cx+size*.34f,h*.49f,u(9));
-        Dot(c(0xfff9ef,0xfff2dc),cx+size*.34f,h*.49f,u(8));
-        Dot(Color.FromArgb(unchecked((int)0xff000000)|rgb),cx+size*.34f,h*.49f,u(6));
+        float px=cx+size*.34f,py=h*.49f;
+        if(pointer!=null)g.DrawImage(pointer,px-u(26),py-u(26),u(52),u(52));
+        else{
+            Dot(Color.FromArgb(23,25,39),px,py,u(9));
+            Dot(c(0xfff9ef,0xfff2dc),px,py,u(8));
+            Dot(Color.FromArgb(unchecked((int)0xff000000)|rgb),px,py,u(6));
+        }
         g.Restore(state);
         using var title=Desk.Typeface(this,34,true);using var sub=Desk.Typeface(this,15);
         Desk.Text(g,name,title,new(u(32),h/2-u(45),w-u(355),u(52)),fg);

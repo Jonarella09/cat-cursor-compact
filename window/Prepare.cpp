@@ -46,7 +46,7 @@ void logEvent(const wchar_t* message,DWORD code){
     if(GetFileInformationByHandle(f,&info)&&info.nNumberOfLinks==1&&!(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)){
         SYSTEMTIME t{};GetSystemTime(&t);
         wchar_t line[512];
-        swprintf_s(line,L"%04u-%02u-%02uT%02u:%02u:%02uZ  setup 2 window code=%lu kitChars=%zu  %.300s\r\n",
+        swprintf_s(line,L"%04u-%02u-%02uT%02u:%02u:%02uZ  setup 6.0.1 window code=%lu kitChars=%zu  %.300s\r\n",
             t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute,t.wSecond,code,root.size()-1,message);
         char utf8[2048];DWORD written=0;
         int n=WideCharToMultiByte(CP_UTF8,0,line,-1,utf8,sizeof(utf8),nullptr,nullptr);
@@ -71,12 +71,12 @@ void update(Mode state){
     mode=state;
     if(mode==Intro){
         text(header,L"Prepare Cat Cursor");
-        text(copy,L"Allow 5–20 minutes. We recommend 3 GB free on the drive holding this folder. You can stop and resume later.");
+        text(copy,L"Keep this folder together. Setup checks every file and places the app beside this installer.");
         text(phase,L"Ready to start");text(level,L"");text(go,L"Start");text(cancel,L"Cancel");
         text(footer,L"One-time offline setup. Your current cursor stays as it is.");
     }else if(mode==Busy){
-        text(header,L"Building the animation");
-        text(copy,L"Keep this window open while Cat Cursor creates the files. You can keep using your PC.");
+        text(header,L"Checking your download");
+        text(copy,L"Keep this window open while Cat Cursor checks the app and animation files.");
         text(phase,L"Starting up");text(level,L"0%");text(footer,L"Preparing files offline");
         text(cancel,L"Cancel");
     }else if(mode==Done){
@@ -234,7 +234,7 @@ LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
         background=CreateSolidBrush(contrast?GetSysColor(COLOR_WINDOW):paper);
         brand=label();version=label(SS_RIGHT);header=label();copy=label();
         phase=label(SS_ENDELLIPSIS);level=label(SS_RIGHT);footer=label();
-        text(brand,name);text(version,L"5.0.1 Direct  ·  Setup 2");
+        text(brand,name);text(version,L"6.0.1  ·  Offline setup");
         auto make=[&](int id){return CreateWindowExW(0,L"BUTTON",L"",WS_VISIBLE|WS_CHILD|WS_TABSTOP|BS_OWNERDRAW,
                                                   0,0,0,0,h,(HMENU)(INT_PTR)id,nullptr,nullptr);};
         go=make(IDOK);cancel=make(IDCANCEL);openLog=make(logId);text(openLog,L"Open log");layout();update(Intro);

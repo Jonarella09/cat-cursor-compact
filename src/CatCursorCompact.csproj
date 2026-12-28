@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <OutputType>WinExe</OutputType><Version>5.0.1</Version><Product>Cat Cursor Compact</Product><Title>Cat Cursor Compact</Title><IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <OutputType>WinExe</OutputType><Version>6.0.1</Version><Product>Cat Cursor Compact</Product><Title>Cat Cursor Compact</Title><IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <ApplicationIcon>Cat.ico</ApplicationIcon>
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
@@ -13,8 +13,15 @@
     <DebugType>none</DebugType>
   </PropertyGroup>
   
-  <ItemGroup><EmbeddedResource Include="../setup/v500.json" LogicalName="CatCursor.ReleaseFiles" /></ItemGroup>
-</Project>
+  <ItemGroup><EmbeddedResource Include="../setup/names601.json" LogicalName="CatCursor.CurrentNames" /><EmbeddedResource Include="../setup/v500.json" LogicalName="CatCursor.ReleaseFiles" /></ItemGroup>
+<ItemGroup>
+   <PackageReference Include="Microsoft.ClearScript.V8" Version="7.5.1.1" />
+   <PackageReference Include="Microsoft.ClearScript.V8.Native.win-x64" Version="7.5.1.1" />
+   <PackageReference Include="SkiaSharp" Version="4.148.0" />
+ <FrameworkReference Include="Microsoft.WindowsDesktop.App.WPF" />
+ <Compile Remove="TurnGrid.cs;BoundedTurnGrid.cs" />
+ <EmbeddedResource Include="Turns.br" LogicalName="CatCursor.Turns" />
+ <EmbeddedResource Include="solver11.js" LogicalName="CatCursor.Solver" /></ItemGroup></Project>
 
 
 

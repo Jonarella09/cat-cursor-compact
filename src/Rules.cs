@@ -6,12 +6,20 @@ internal sealed record AppRule(string Id, string Name, string Exe)
     internal AppEntry AsEntry() => new(Id, Name, Exe, "", "", "", false, false, false);
 }
 
-// Only the apps the user hides are persisted. No window titles, paths or activity history.
+// Store only explicitly selected apps. Never persist window titles, paths or activity history.
 internal sealed class Rules
 {
     public bool HideFullscreen { get; set; }
     public List<AppRule> Hidden { get; set; } = new();
-    internal bool Any => HideFullscreen || Hidden.Count!=0;
+    public List<AppProfileRule> Profiles { get; set; } = new();
+    internal bool Any => HideFullscreen || Hidden.Count!=0 || Profiles.Count!=0;
+    internal AppProfile ProfileFor(string id)=>Profiles.Find(p=>string.Equals(p.App.Id,id,StringComparison.OrdinalIgnoreCase))?.Settings??default;
+    internal void SetProfile(AppEntry app,AppProfile settings)
+    {
+        if(!settings.Valid)throw new InvalidDataException("Choose a supported cat size and frame limit.");
+        Profiles.RemoveAll(p=>string.Equals(p.App.Id,app.Id,StringComparison.OrdinalIgnoreCase));
+        if(settings!=default)Profiles.Add(new(new(app.Id,app.Name,app.Exe),settings));
+    }
     internal static string Location => Path.Combine(AppContext.BaseDirectory, "App rules.json");
     internal static Rules Load(string? path=null)
     {
@@ -27,6 +35,13 @@ internal sealed class Rules
             !(r.Id.StartsWith("exe:",StringComparison.OrdinalIgnoreCase)||r.Id.StartsWith("app:",StringComparison.OrdinalIgnoreCase))
             || r.Name==null || r.Exe==null)) throw new InvalidDataException("Invalid app rules.");
         rules.Hidden=rules.Hidden.DistinctBy(x=>x.Id,StringComparer.OrdinalIgnoreCase).ToList();
+        if(rules.Profiles==null || rules.Profiles.Any(p=>p?.App==null || !p.Settings.Valid ||
+            string.IsNullOrWhiteSpace(p.App.Id) || p.App.Id.Length<=4 ||
+            !(p.App.Id.StartsWith("exe:",StringComparison.OrdinalIgnoreCase)||p.App.Id.StartsWith("app:",StringComparison.OrdinalIgnoreCase)) ||
+            p.App.Id.AsSpan(4).IndexOfAny('\\','/',':')>=0 || p.App.Name==null || p.App.Exe==null ||
+            p.App.Exe.AsSpan().IndexOfAny('\\','/',':')>=0))
+            throw new InvalidDataException("Invalid app profile.");
+        rules.Profiles=rules.Profiles.Where(x=>x.Settings!=default).DistinctBy(x=>x.App.Id,StringComparer.OrdinalIgnoreCase).ToList();
         return rules;
     }
     internal void Save(string? path=null)
@@ -44,7 +59,7 @@ internal sealed class Rules
         return false;
     }
     internal bool Blocks(string id,string exeId,bool full)
-        => (full && HideFullscreen) || Has(id) || (id!=exeId && Has(exeId));
+        => new AppProfileIndex(this).Resolve(id,exeId,"",full).Hidden;
     internal AppRule? ExeAlias(AppEntry a)
     {
         if(a.Exe.Length==0||!a.Id.StartsWith("app:",StringComparison.OrdinalIgnoreCase))return null;
@@ -75,6 +90,10 @@ internal sealed class ForegroundWatch : IDisposable
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(nint window,int attr,out Rect rect,int size);
     struct Rect {internal int Left,Top,Right,Bottom;}
     struct Display {internal int Size;internal Rect Bounds,Work;internal uint Flags;}
+    internal static bool ForegroundFullscreen(){
+        nint hwnd=GetForegroundWindow();
+        return hwnd!=0&&Fullscreen(hwnd);
+    }
     static bool Fullscreen(nint window)
     {
         if(window==GetShellWindow())return false;
@@ -87,26 +106,58 @@ internal sealed class ForegroundWatch : IDisposable
     readonly nint hwnd;
     readonly WinEventProc callback;
     readonly System.Windows.Forms.Timer fallback=new();
-    readonly Action<bool> onChange;
+    readonly Action<bool,AppProfile> onChange;
+    [DllImport("user32.dll",ExactSpelling=true)] static extern unsafe int GetClassNameW(nint window,char* buffer,int count);
+    internal static bool MenuClass(ReadOnlySpan<char> name)=>name is "#32768" or "ComboLBox" or
+        "Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or "NotifyIconOverflowWindow" or
+        "TopLevelWindowForOverflowXamlIsland" or "Microsoft.UI.Content.PopupWindowSiteBridge" or "Xaml_WindowedPopupClass";
+    internal static unsafe bool Transient(nint window,uint pid)
+    {
+        if(pid==Environment.ProcessId)return true;
+        char* buffer=stackalloc char[128];
+        return MenuClass(new ReadOnlySpan<char>(buffer,GetClassNameW(window,buffer,128)));
+    }
+    internal const string SettingsExe="exe:catcursorcompact.exe";
     nint hook, lastWindow;
     uint lastProcess;
     bool suspended;
     int retries;
     string id="", exe="", host="";
-    Rules rules=new();
+    AppProfileIndex rules=new(new Rules());
+    AppProfileMatch match;
+    nint appWindow;
+    uint appProcess;
+    int identityRetries;
+    internal AppProfile Profile {get;private set;}
     internal bool Blocked {get; private set;}
-    internal ForegroundWatch(nint handle,Action<bool> changed)
+    internal ForegroundWatch(nint handle,Action<bool> changed):this(handle,(hidden,_)=>changed(hidden)){}
+    internal ForegroundWatch(nint handle,Action<bool,AppProfile> changed)
     {
         hwnd=handle; onChange=changed;
         callback=(_,_,_,_,_,_,_)=>Native.PostMessageW(hwnd,Changed,0,0);
         fallback.Tick+=(_,_)=>Check();
     }
+    bool observeWalk;
+    internal void ObserveWalk(bool value){
+        if(observeWalk==value)return;
+        observeWalk=value;
+        if(suspended||rules.Any)return;
+        if(value)Start();else Stop();
+    }
     internal void SetRules(Rules next)
     {
-        rules=next;
+        rules=new(next);
+        if(!rules.Any){
+            Stop();id=exe=host="";lastWindow=appWindow=0;match=default;
+            Set(false,default);
+            if(observeWalk&&!suspended)Start();
+            return;
+        }
+        if(!suspended)Start();
+    }
+    void Start()
+    {
         lastWindow=0;
-        if(!rules.Any){ Stop(); Set(false); return; }
-        if(suspended)return;
         if(hook==0)hook=SetWinEventHook(3,3,0,callback,0,0,0); // EVENT_SYSTEM_FOREGROUND
         Check(true);
     }
@@ -114,41 +165,84 @@ internal sealed class ForegroundWatch : IDisposable
     {
         if(suspended==value)return;
         suspended=value;retries=0;
-        if(value)Stop();else SetRules(rules);
+        if(value)Stop();else if(rules.Any||observeWalk)Start();
     }
-    void Set(bool value)
+    void Set(bool value,AppProfile profile)
     {
-        if(Blocked==value)return;
-        Blocked=value;
-        onChange(value);
+        if(Blocked==value&&Profile==profile)return;
+        Blocked=value;Profile=profile;
+        onChange(value,profile);
     }
+    void ScheduleFallback(int interval)
+    {
+        if(fallback.Interval!=interval)fallback.Interval=interval;
+        if(!fallback.Enabled)fallback.Start();
+    }
+    internal static bool LostOwner(nint cached,uint expected,nint current)=>
+        cached!=0&&cached!=current&&
+        (GetWindowThreadProcessId(cached,out uint owner)==0||owner!=expected);
+
     internal void Check(bool refresh=false)
     {
-        if(suspended||!rules.Any)return;
+        if(suspended)return;
+        if(!rules.Any){
+            if(hook==0&&observeWalk){
+                // Only when Windows declines the foreground hook.
+                var foreground=GetForegroundWindow();
+                if(foreground!=0&&foreground!=lastWindow){
+                    if(lastWindow!=0)Native.PostMessageW(hwnd,Changed,0,0);
+                    lastWindow=foreground;
+                }
+                ScheduleFallback(800);
+            }
+            return;
+        }
         nint window=GetForegroundWindow();
         uint pid=0;
         bool valid=window!=0 && GetWindowThreadProcessId(window,out pid)!=0 && pid!=0;
         // A null HWND is normal in the middle of a switch. Preserve the last decision.
-        retries=valid?0:Math.Min(6,retries+1);
-        int interval=!valid?(retries<6?100:1500):hook==0?350:rules.HideFullscreen?800:3200;
-        if(fallback.Interval!=interval)fallback.Interval=interval;
-        if(!fallback.Enabled)fallback.Start();
-        if(!valid)return;
-        bool changed=refresh||window!=lastWindow||lastProcess!=pid;
-        if(!changed&&host==""&&!rules.HideFullscreen&&id!="")return;
-        if(changed||host!=""||id==""){
-            id=exe=host="";
-            if(rules.Hidden.Count>0){
-                id=AppCatalog.GetId(pid,out exe);
-                if(exe=="exe:applicationframehost.exe"){
-                    host=exe;
+        if(!valid){
+            retries=Math.Min(6,retries+1);
+            ScheduleFallback(retries<6?100:1500);
+            return;
+        }
+        retries=0;
+        bool changed=window!=lastWindow||lastProcess!=pid;
+        bool rematch=refresh||changed||identityRetries>0;
+        if(changed)identityRetries=0;
+        // Cache the last external identity while the tray or profile editor has focus.
+        // Reevaluate it on reload so edits take effect before returning to the app.
+        if(changed||identityRetries>0){
+            lastWindow=window;lastProcess=pid;
+            bool transient=Transient(window,pid);
+            string nextExe="",nextHost="",nextId="";
+            if(!transient&&rules.HasApps){
+                nextId=AppCatalog.GetId(pid,out nextExe);
+                transient=nextExe==SettingsExe;
+                if(nextExe=="exe:applicationframehost.exe"){
+                    nextHost=nextExe;
                     uint child=AppCatalog.PackagedChild(window,pid);
-                    if(child!=0)id=AppCatalog.GetId(child,out exe);
+                    if(child!=0)nextId=AppCatalog.GetId(child,out nextExe);
                 }
             }
-            lastWindow=window;lastProcess=pid;
+            if(!transient){
+                bool unresolved=rules.HasApps&&(nextId==""||nextHost!=""&&nextExe==nextHost);
+                identityRetries=!unresolved?0:changed?3:Math.Max(0,identityRetries-1);
+                appWindow=window;appProcess=pid;
+                id=nextId;exe=nextExe;host=nextHost;
+            }else identityRetries=0;
         }
-        Set((host.Length!=0&&rules.Has(host))||rules.Blocks(id,exe,rules.HideFullscreen&&Fullscreen(window)));
+        if(changed&&hook==0&&observeWalk&&!refresh)Native.PostMessageW(hwnd,Changed,0,0);
+        // A cached app can exit while our editor keeps focus and the match stays unchanged.
+        if(LostOwner(appWindow,appProcess,window)){
+            appWindow=0;appProcess=0;id=exe=host="";rematch=true;
+        }
+        if(rematch)match=rules.Match(id,exe,host);
+        // F11 can change the bounds without changing the HWND. Check only the active rule.
+        ScheduleFallback(hook==0?350:match.WatchFullscreen?800:3200);
+        if(!rematch&&!match.WatchFullscreen)return;
+        var decision=match.Resolve(match.WatchFullscreen&&appWindow!=0&&Fullscreen(appWindow));
+        Set(decision.Hidden,decision.Profile);
     }
     void Stop()
     {

@@ -49,6 +49,9 @@ internal sealed class CompositionHost : NativeWindow, IDisposable {
     bool layout=true;
     Point corner;
     int desktopTop,desktopBottom,bandHeight;
+    float previousX,previousY;
+    byte previousAlpha;
+    Size previousSize;
     internal int Uploads {get;private set;}
     internal Point Position {get;private set;}
     internal CompositionHost(bool software=false,bool direct=false,bool verify=false){
@@ -84,6 +87,7 @@ internal sealed class CompositionHost : NativeWindow, IDisposable {
         bandHeight=Screen.AllScreens.Min(display=>display.Bounds.Height)-16;
         if(bandHeight<1)throw new InvalidOperationException("No usable display.");
         Place(GetSystemMetrics(76)-1,desktopTop,GetSystemMetrics(78)+2);
+        previousSize=Size.Empty;
         layout=false;
     }
     void Place(int x,int y,int width){
@@ -93,7 +97,8 @@ internal sealed class CompositionHost : NativeWindow, IDisposable {
         corner=default;
         if(!ClientToScreen(Handle,ref corner))throw new Win32Exception();
     }
-    internal void Present(nint pixels,Size size,int stride,Point position,byte alpha,Rectangle update,float fractionX=0,float fractionY=0){
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
+    internal bool Present(nint pixels,Size size,int stride,Point position,byte alpha,Rectangle update,float fractionX=0,float fractionY=0){
         if(layout)Arrange();
         // Leave the host stationary until the sprite would cross a band edge.
         // Rebase in screen pixels, with a pixel of guard space for subpixel motion.
@@ -105,14 +110,21 @@ internal sealed class CompositionHost : NativeWindow, IDisposable {
         }
         int x=position.X-corner.X,y=position.Y-corner.Y;
         int w=size.Width,h=size.Height;
-        float fx=x+fractionX,fy=y+fractionY;
+        // Match each backend's coordinate precision. Equal subpixel positions
+        // across an integer boundary can still move the integer-only presenter.
+        float fx=direct?x+fractionX:x,fy=direct?y+fractionY:y;
+        if(pixels==0&&previousAlpha==alpha&&previousSize==size&&fx==previousX&&fy==previousY){
+            Position=position;return false;
+        }
         int hr=update.IsEmpty||pixels==0
             ?(direct?Direct.CatPresentF(presenter,pixels,w,h,stride,fx,fy,alpha):CatPresent(presenter,pixels,w,h,stride,x,y,alpha))
             :(direct?Direct.CatPresentRectF(presenter,pixels,w,h,stride,fx,fy,alpha,update.Left,update.Top,update.Width,update.Height)
                 :CatPresentRect(presenter,pixels,w,h,stride,x,y,alpha,update.Left,update.Top,update.Width,update.Height));
         if(hr<0)throw new ExternalException($"Composition submission failed (0x{hr:X8})",hr);
+        previousAlpha=alpha;previousSize=size;previousX=fx;previousY=fy;
         if(pixels!=0)Uploads++;
         Position=position;
+        return true;
     }
     internal void Check(nint pixels,Size size,int stride){
         int hr=direct?Direct.CatVerify(presenter,pixels,size.Width,size.Height,stride):CatVerify(presenter,pixels,size.Width,size.Height,stride);

@@ -17,11 +17,11 @@ internal sealed class AppPicker : Form
     static Color coral=>CatTheme.Coral;
     internal void Palette(){
         BackColor=paper;ForeColor=ink;
-        search.BackColor=list.BackColor=empty.BackColor=refresh.BackColor=CatTheme.Panel;
-        search.ForeColor=list.ForeColor=empty.ForeColor=refresh.ForeColor=screen.ForeColor=ink;
+        search.BackColor=list.BackColor=empty.BackColor=pick.BackColor=refresh.BackColor=CatTheme.Panel;
+        search.ForeColor=list.ForeColor=empty.ForeColor=refresh.ForeColor=screen.ForeColor=pick.ForeColor=ink;
         add.BackColor=green;add.ForeColor=CatTheme.AccentInk;
         add.FlatAppearance.MouseOverBackColor=CatTheme.Dark?Color.FromArgb(161,234,211):Color.FromArgb(14,94,78);
-        refresh.FlatAppearance.MouseOverBackColor=tint;
+        pick.FlatAppearance.MouseOverBackColor=refresh.FlatAppearance.MouseOverBackColor=tint;
         foreach(var tab in tabs)tab.FlatAppearance.MouseOverBackColor=tint;
         CatTheme.Frame(this);
         if(IsHandleCreated)CatTheme.SetWindowTheme(list.Handle,CatTheme.Dark?"DarkMode_Explorer":"Explorer",null);
@@ -33,10 +33,13 @@ internal sealed class AppPicker : Form
     readonly Rules rules;
     readonly Action notify;
     readonly TextBox search = new(){BorderStyle=BorderStyle.None, PlaceholderText="Search apps, processes, publishers or paths",AccessibleName="Search applications"};
-    readonly ListBox list = new(){IntegralHeight=false,DrawMode=DrawMode.OwnerDrawFixed,BorderStyle=BorderStyle.None,AccessibleName="Application visibility. Press Space to toggle."};
+    readonly ListBox list = new(){IntegralHeight=false,DrawMode=DrawMode.OwnerDrawFixed,BorderStyle=BorderStyle.None,AccessibleName="App rules. Press Enter to edit a profile or Space to toggle visibility."};
     readonly Label empty = new(){TextAlign=ContentAlignment.MiddleCenter,BackColor=Color.White};
     readonly CheckBox screen = new(){Text="Hide in full screen",AutoSize=false,Cursor=Cursors.Hand,AccessibleDescription="Hide when a foreground window covers an entire monitor."};
-    readonly Button add,refresh;
+    readonly Button add,refresh,pick;
+    readonly System.Windows.Forms.Timer capture=new(){Interval=180};
+    long deadline;
+    string pickStatus="";
     readonly Button[] tabs;
     readonly ToolTip tip=new(){InitialDelay=410,ReshowDelay=160,AutoPopDelay=9400};
     readonly Dictionary<string,Bitmap?> icons=new(StringComparer.OrdinalIgnoreCase);
@@ -44,14 +47,14 @@ internal sealed class AppPicker : Form
     readonly Bitmap mascot;
     readonly Icon? logo;
     List<AppEntry> catalog = new();
-    string[] categories={"All apps","Open windows","Installed","Background","Hidden"};
+    string[] categories={"All apps","Open windows","Installed","Background","Hidden","Profiles"};
     Font heading=null!, body=null!, strong=null!, small=null!, eyebrow=null!;
     int category,hot=-1;
     bool loading,failed,ready;
     readonly bool preview;
     int U(double n)=> (int)Math.Round(n*DeviceDpi/96.0);
-    sealed record Row(AppEntry App,bool Hidden){
-        public override string ToString()=>App.Name+"  "+App.Exe+(Hidden?"  Hidden":"  Cat on");
+    sealed record Row(AppEntry App,bool Hidden,bool Custom){
+        public override string ToString()=>App.Name+"  "+App.Exe+(Hidden?"  Hidden":"  Cat on")+(Custom?"  Custom profile":"");
     }
     static unsafe Bitmap CatArt()
     {
@@ -88,7 +91,18 @@ internal sealed class AppPicker : Form
         refresh=MakeButton("Refresh",Color.White,ink);
         refresh.Click+=async (_,_)=>await Scan();
         tip.SetToolTip(refresh,"Refresh running and installed applications   ·   F5");
-        tip.SetToolTip(add,"Pick an executable to hide the cat for all files with that name.");
+        tip.SetToolTip(add,"Choose an executable to edit its profile or hide the cat.");
+        pick=MakeButton("Pick window",CatTheme.Panel,ink);
+        pick.Click+=(_,_)=>{
+            if(capture.Enabled){StopCapture();return;}
+            if(preview)return;
+            deadline=Environment.TickCount64+12000;
+            pick.Text="Cancel";
+            capture.Start();CaptureWindow();
+        };
+        capture.Tick+=(_,_)=>CaptureWindow();
+        VisibleChanged+=(_,_)=>{if(!Visible&&ready)StopCapture();};
+        tip.SetToolTip(pick,"Switch to the app you want within 12 seconds, then return to edit its profile.");
         tabs=categories.Select((s,i)=>{
             var b=MakeButton(s,paper,grey);
             b.Click+=(_,_)=>{category=i;Filter();};
@@ -105,7 +119,9 @@ internal sealed class AppPicker : Form
         list.DrawItem+=DrawRow;
         list.MouseClick+=(_,e)=>{
             int i=list.IndexFromPoint(e.Location);
-            if(e.Button==MouseButtons.Left&&i>=0)Toggle(i);
+            if(e.Button!=MouseButtons.Left||i<0)return;
+            if(e.X>=list.ClientSize.Width-U(147))Toggle(i);
+            else Edit(((Row)list.Items[i]!).App);
         };
         list.MouseMove+=(_,e)=>{
             int i=list.IndexFromPoint(e.Location);
@@ -121,7 +137,9 @@ internal sealed class AppPicker : Form
         list.MouseLeave+=(_,_)=>{hot=-1;list.Invalidate();};
         list.KeyDown+=(_,e)=>{
             if(e.KeyCode==Keys.Space||e.KeyCode==Keys.Enter){
-                if(list.SelectedIndex>=0)Toggle(list.SelectedIndex);
+                if(list.SelectedItem is Row row){
+                    if(e.KeyCode==Keys.Space)Toggle(list.SelectedIndex);else Edit(row.App);
+                }
                 e.SuppressKeyPress=true;
             }
         };
@@ -149,7 +167,7 @@ internal sealed class AppPicker : Form
         var old=new[]{heading,body,strong,small,eyebrow};
         heading=Make(30,true);body=Make(15);strong=Make(15,true);small=Make(13);eyebrow=Make(12,true);
         Font=body;search.Font=body;list.Font=body;screen.Font=body;empty.Font=body;
-        refresh.Font=strong;add.Font=strong;foreach(var tab in tabs)tab.Font=strong;
+        pick.Font=strong;refresh.Font=strong;add.Font=strong;foreach(var tab in tabs)tab.Font=strong;
         foreach(var f in old)f?.Dispose();
         list.ItemHeight=Math.Min(255,U(66));
         MinimumSize=SizeFromClientSize(new(U(696),U(480)));
@@ -169,11 +187,13 @@ internal sealed class AppPicker : Form
         refresh.SetBounds(w-U(244),U(129),U(92),U(42));
         search.SetBounds(U(69),U(150)-search.PreferredHeight/2,Math.Max(20,w-U(338)),search.PreferredHeight);
         int x=U(30);
-        int[] sizes={92,142,102,128,139};
-        for(int i=0;i<tabs.Length;i++){tabs[i].SetBounds(x,U(185),U(sizes[i]),U(36));x+=U(sizes[i]+2);}
+        int[] sizes={83,125,93,114,102,110};
+        double fit=Math.Min(1,Math.Max(.5,(w-U(72))/(double)U(627)));
+        for(int i=0;i<tabs.Length;i++){tabs[i].SetBounds(x,U(185),U(sizes[i]*fit),U(36));x+=U(sizes[i]*fit+2);}
         list.SetBounds(U(30),U(234),w-U(60),Math.Max(1,h-U(300)));
         empty.Bounds=list.Bounds;
-        screen.SetBounds(U(32),h-U(51),U(217),U(34));
+        screen.SetBounds(U(32),h-U(51),U(175),U(34));
+        pick.SetBounds(w-U(158),h-U(52),U(128),U(36));
         Invalidate();
     }
     static void Write(Graphics g,string value,Font f,Color color,Rectangle bounds,bool right=false)
@@ -203,10 +223,10 @@ internal sealed class AppPicker : Form
         using var inkPen=new Pen(grey,U(2));
         using var red=new SolidBrush(coral);
         g.FillEllipse(red,U(32),U(24),U(9),U(9));
-        Write(g,TopLevel?"CAT CURSOR":"VISIBILITY",eyebrow,ink,new(U(49),U(17),U(93),U(22)));
+        Write(g,TopLevel?"CAT CURSOR":"PROFILES",eyebrow,ink,new(U(49),U(17),U(93),U(22)));
         if(TopLevel)Write(g,BuildInfo.Edition,eyebrow,green,new(U(145),U(17),w-U(340),U(22)));
         Write(g,"App rules",heading,ink,new(U(30),U(40),w-U(210),U(44)));
-        Write(g,"Choose where your cat appears. Rules follow the active window.",body,grey,new(U(32),U(84),w-U(196),U(27)));
+        Write(g,"Select an app to edit its profile. Flip the switch to hide your cat.",body,grey,new(U(32),U(84),w-U(196),U(27)));
         g.InterpolationMode=InterpolationMode.HighQualityBicubic;
         g.DrawImage(mascot,new Rectangle(w-U(181),U(1),U(139),U(139)));
         g.FillEllipse(red,w-U(45),U(96),U(10),U(10));
@@ -216,8 +236,8 @@ internal sealed class AppPicker : Form
         g.DrawEllipse(inkPen,U(45),U(142),U(12),U(12));
         g.DrawLine(inkPen,U(55),U(152),U(61),U(158));
         g.DrawRectangle(greyPen,list.Left-1,list.Top-1,list.Width+1,list.Height+1);
-        string status=loading?"Finding applications…":failed?"Scan incomplete. Try Refresh.":$"{list.Items.Count} shown    /    {rules.Hidden.Count} hidden    ·    Saved locally";
-        Write(g,status,small,grey,new(U(245),h-U(53),w-U(275),U(37)),true);
+        string status=pickStatus!=""?pickStatus:loading?"Finding applications…":failed?"Try Refresh to finish the scan.":$"{list.Items.Count} shown   ·   {rules.Profiles.Count} {(rules.Profiles.Count==1?"profile":"profiles")}   ·   Saved locally";
+        Write(g,status,small,grey,new(U(210),h-U(53),w-U(382),U(37)),true);
     }
     [DllImport("shell32.dll",CharSet=CharSet.Unicode)] static extern uint ExtractIconExW(string path,int index,out nint big,nint small,uint n);
     [DllImport("user32.dll")] static extern bool DestroyIcon(nint icon);
@@ -263,9 +283,13 @@ internal sealed class AppPicker : Form
         string exe=a.Exe.Length==0?a.Id[4..]:a.Exe;
         string sub=string.IsNullOrWhiteSpace(a.Publisher)?exe:exe+"    ·    "+a.Publisher;
         Write(g,a.Name,strong,ink,new(left+U(64),mid-U(23),b.Width-U(322),U(24)));
-        Write(g,sub,small,grey,new(left+U(64),mid+U(1),b.Width-U(322),U(21)));
+
         string tag=rules.ExeAlias(a)!=null?"By .exe":a.Visible?"Open":a.Running?"Background":a.Installed?"Installed":"Saved rule";
-        Write(g,tag,small,a.Visible?green:grey,new(right-U(248),mid-U(15),U(100),U(30)),true);
+        Write(g,tag+"   ·   "+sub,small,grey,new(left+U(64),mid+U(1),b.Width-U(322),U(21)));
+        Rectangle button=new(right-U(256),mid-U(16),U(109),U(32));
+        Desk.Box(g,button,row.Custom?tint:CatTheme.Panel,U(7),row.Custom?null:line);
+        Desk.Text(g,row.Custom?"Edit profile":"Add profile",small,button,
+            row.Custom&&CatTheme.Contrast?CatTheme.AccentInk:green,TextFormatFlags.HorizontalCenter);
         bool on=!row.Hidden;
         Write(g,on?"Cat on":"Hidden",strong,on?green:grey,new(right-U(139),mid-U(15),U(70),U(30)),true);
         Capsule(g,on?green:Color.FromArgb(159,165,163),new(right-U(58),mid-U(12),U(42),U(24)));
@@ -280,7 +304,7 @@ internal sealed class AppPicker : Form
             var b=tabs[i];bool selected=category==i;
             b.BackColor=selected?tint:paper;
             b.ForeColor=selected?green:grey;
-            b.Text=categories[i]+(i==4?$"  {rules.Hidden.Count}":"");
+            b.Text=categories[i]+(i==4?$"  {rules.Hidden.Count}":i==5?$"  {rules.Profiles.Count}":"");
             b.AccessibleDescription=selected?"Selected app group":"Filter app list";
         }
         var words=search.Text.Split(' ',StringSplitOptions.RemoveEmptyEntries);
@@ -295,11 +319,12 @@ internal sealed class AppPicker : Form
         }
         var rows=new List<Row>();
         var known=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach(var a in catalog.Concat(rules.Hidden.Select(h=>h.AsEntry()))){
+        var profiles=rules.Profiles.Select(p=>p.App.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach(var a in catalog.Concat(rules.Hidden.Select(h=>h.AsEntry())).Concat(rules.Profiles.Select(p=>p.App.AsEntry()))){
             if(!known.Add(a.Id))continue;
-            bool direct=rules.Has(a.Id);
-            if((category switch{1=>a.Visible,2=>a.Installed,3=>a.Running&&!a.Visible,4=>direct,_=>true})&&Matches(a))
-                rows.Add(new(a,direct||rules.ExeAlias(a)!=null));
+            bool direct=rules.Has(a.Id),custom=profiles.Contains(a.Id);
+            if((category switch{1=>a.Visible,2=>a.Installed,3=>a.Running&&!a.Visible,4=>direct,5=>custom,_=>true})&&Matches(a))
+                rows.Add(new(a,direct||rules.ExeAlias(a)!=null,custom));
         }
         static int Rank(AppEntry a)=>a.Visible?0:a.Installed&&!a.Running?1:2;
         if(category==0)rows=rows.OrderBy(r=>Rank(r.App)).ToList();
@@ -321,7 +346,8 @@ internal sealed class AppPicker : Form
                 list.TopIndex=Math.Clamp(prior,0,rows.Count-1);
             }
         } finally {list.EndUpdate();}
-        empty.Text=loading?"Finding applications…":category==4&&words.Length==0?"The cat is on in every app.\nTurn it off in another tab to add a rule.":
+        empty.Text=loading?"Finding applications…":category==4&&words.Length==0?"Show your cat in every app.\nUse a switch in All apps to hide it.":
+            category==5&&words.Length==0?"Choose Add profile next to any app.\nReturn here to review your saved profiles.":
             "No matches in this group.\nTry All apps or add an executable.";
         empty.Visible=rows.Count==0;
         if(rows.Count==0)empty.BringToFront();else list.BringToFront();
@@ -366,26 +392,52 @@ internal sealed class AppPicker : Form
         if(!Save())rules.Hidden=backup;
         Filter(i);
     }
+    void StopCapture(string status="")
+    {
+        capture.Stop();pick.Text="Pick window";pickStatus=status;Invalidate();
+    }
+    void CaptureWindow()
+    {
+        long remaining=deadline-Environment.TickCount64;
+        if(remaining<=0){StopCapture("Try Pick window again or choose Open windows.");return;}
+        pickStatus=$"Switch to your app within {(remaining+999)/1000}s, then return.";
+        Invalidate();
+        var target=AppCatalog.PickWindow();
+        if(target==null)return;
+        StopCapture();
+        var app=catalog.FirstOrDefault(a=>a.Id.Equals(target.Id,StringComparison.OrdinalIgnoreCase))??target;
+        Edit(app);
+    }
+    void Edit(AppEntry app)
+    {
+        StopCapture();
+        bool direct=rules.Has(app.Id),shared=rules.ExeAlias(app)!=null;
+        var previous=rules.ProfileFor(app.Id);
+        using var editor=new AppProfileEditor(app,previous,direct,shared);
+        if(editor.ShowDialog(TopLevelControl??this)!=DialogResult.OK)return;
+        if(editor.Values==previous&&(shared||editor.HideApp==direct))return;
+        var hidden=rules.Hidden.ToList();var profiles=rules.Profiles.ToList();
+        if(!shared)rules.Set(app,editor.HideApp);
+        rules.SetProfile(app,editor.Values);
+        if(!Save()){rules.Hidden=hidden;rules.Profiles=profiles;}
+        Filter(preserve:true);
+    }
     void Browse()
     {
-        using var dialog=new OpenFileDialog {Title="Hide the cat in an application",Filter="Applications (*.exe)|*.exe",CheckFileExists=true,Multiselect=false,RestoreDirectory=true};
+        StopCapture();
+        using var dialog=new OpenFileDialog {Title="Choose an app for your cat",Filter="Applications (*.exe)|*.exe",CheckFileExists=true,Multiselect=false,RestoreDirectory=true};
         if(dialog.ShowDialog(this)!=DialogResult.OK)return;
         try{
             var found=AppCatalog.ForPath(dialog.FileName);
             var app=catalog.FirstOrDefault(a=>a.Path.Equals(found.Path,StringComparison.OrdinalIgnoreCase))??found;
-            if(!rules.Has(app.Id)&&rules.ExeAlias(app)==null){
-                rules.Set(app,true);
-                if(!Save()){rules.Set(app,false);return;}
-            }
-            if(!catalog.Any(a=>a.Id.Equals(app.Id,StringComparison.OrdinalIgnoreCase)))catalog.Add(app);
-            category=4;search.Clear();Filter();
+            Edit(app);
         }
         catch(Exception ex){MessageBox.Show(this,ex.Message,Text,MessageBoxButtons.OK,MessageBoxIcon.Warning);}
     }
     protected override void Dispose(bool disposing)
     {
         if(disposing&&ready){
-            ready=false;cancellation.Cancel();cancellation.Dispose();tip.Dispose();
+            ready=false;capture.Dispose();cancellation.Cancel();cancellation.Dispose();tip.Dispose();
             foreach(var b in icons.Values)b?.Dispose();
             mascot.Dispose();logo?.Dispose();
             foreach(var f in new[]{heading,body,strong,small,eyebrow})f?.Dispose();
@@ -406,6 +458,7 @@ internal sealed class AppPicker : Form
             Make("Weather Desk","weather.exe","Vista",1),
             Make("Update service","background_host.exe","Northlight",2)};
         r.Set(rows[1],true);
+        r.SetProfile(rows[3],new(NormalSize:68,FrameCap:60,HideWhileTyping:true));
         catalog=rows;Filter();
             form.OnPaint(new PaintEventArgs(g,form.ClientRectangle));
             foreach(Control control in form.Controls){
@@ -439,6 +492,7 @@ internal sealed class AppPicker : Form
             Make("Weather Desk","weather.exe","Vista",1),
             Make("Update service","background_host.exe","Northlight",2)};
         r.Set(rows[1],true);
+        r.SetProfile(rows[3],new(NormalSize:68,FrameCap:60,HideWhileTyping:true));
         using var form=new AppPicker(r,()=>throw new Exception("Preview must never persist."),true);
         _=form.Handle;
         if(form.Text!=BuildInfo.RulesTitle)throw new InvalidOperationException("App rules version missing");
@@ -475,7 +529,7 @@ internal sealed class AppPicker : Form
         if(r.Hidden.Count!=0)throw new Exception("Toggle failure");
         form.Toggle(0);
         form.search.Clear();
-        int[] counts={8,5,2,1,1};
+        int[] counts={8,5,2,1,1,1};
         for(int i=0;i<counts.Length;i++){
             form.category=i;form.Filter();
             if(form.list.Items.Count!=counts[i])throw new Exception("Filter failure");
@@ -483,6 +537,6 @@ internal sealed class AppPicker : Form
         form.screen.Checked=true;
         if(!r.Blocks("exe:FD_WIN64.EXE","",false)||r.Blocks("exe:paper.exe","",false)||!r.Blocks("","",true))
             throw new Exception("Rule failure");
-        Console.WriteLine("Hidden UI sample passed. Search, toggle, five categories, case folding, full-screen option. No changes saved.");
+        Console.WriteLine("Hidden UI sample passed. Search, toggle, six categories, case folding, full-screen option. No changes saved.");
     }
 }

@@ -13,6 +13,14 @@ internal static class ReadingTest
             if(!ok)throw new InvalidOperationException(detail);
             checks++;
         }
+        ScrollIntent intent=default;
+        Require(!intent.Observe(false,false)&&intent.Update(100,false,false,false,false),"Silent wheel lost intent.");
+        long far=100+3*System.Diagnostics.Stopwatch.Frequency;
+        Require(intent.Update(far,false,false,false,true),"Reading at rest cut off.");
+        Require(!intent.Update(far,false,false,true,true),"Old intent persisted during movement.");
+        Require(!intent.Observe(true,true)&&!intent.Update(far,false,false,false,false),"Zoom marked as reading.");
+        Require(intent.Observe(false,true)&&intent.Update(far,true,false,false,false),"Normal wheel lost intent.");
+        Require(!intent.Update(far+1,false,true,false,true),"Click did not reset intent.");
         var gate=new BusyGate();
         gate.Refresh();
         Require(gate.IsAvailable&&gate.Matches(LoadCursorW(0,32514))&&gate.Matches(LoadCursorW(0,32650)),

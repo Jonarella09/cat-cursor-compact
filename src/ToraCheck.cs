@@ -7,14 +7,17 @@ internal static class ToraCheck
         var design=Pattern.Default(Coat.Tora);
         if(design.BuiltIn||!design.Valid||(int)Coat.Custom!=15||(int)Coat.BrownTabby!=16||Coats.All.Distinct().Count()!=17)
             throw new Exception("Coat IDs or palette changed");
-        foreach(bool fine in new[]{false,true}){
-            using var map=CoatMap.Open(fine)??throw new Exception($"Missing coat map, fine={fine}");
-            map.Set(design,null);
-            var colors=new int[180*180];
-            if(!map.Expand(0,colors)||!colors.Any(p=>p>=0&&(p&0xffffff)==design.Ink[0])||!colors.Any(p=>p>=0&&(p&0xffffff)==design.Ink[1]))
-                throw new Exception($"Incorrect map pigments, fine={fine}");
-        }
         using var bank=new Atlas(Coat.Tora);
+        foreach(bool fine in new[]{false,true}){
+            var check=new uint[180*180];
+            if(fine){
+                var s=bank.Fur!;
+                bank.Fine.Draw(FineBank.Start,-1,s.Source,out int x,out int y,out var box);
+                s.Paint(FineBank.Start,0,x,y,box,check);
+            }else bank.Expand(0,check,out _,out _);
+            if(!check.Contains(0xff000000u|(uint)design.Ink[0])||!check.Contains(0xff000000u|(uint)design.Ink[1]))
+                throw new Exception($"Incorrect projected pigments, fine={fine}");
+        }
         using var page=new Bitmap(1040,520);
         using var g=Graphics.FromImage(page);g.Clear(Color.FromArgb(243,238,228));
         g.SmoothingMode=SmoothingMode.AntiAlias;

@@ -16,18 +16,18 @@ internal sealed partial class CoatStudio:Form
     bool splitTabs;
     internal bool DrawForTest(Control c)=>splitTabs?c!=view:c!=modelTab&&c!=cursorTab;
     internal void ShowSample(Coat id,bool model){
-        design=saved=Pattern.Default(id);UpdateDesign();SwitchView(model);
+        design=saved=Pattern.Default(id);cut=0;upper=false;UpdateDesign();SwitchView(model);
     }
     Pattern Current=>draft??design;
     readonly Bitmap image=new(180,180,PixelFormat.Format32bppPArgb);
-    readonly Stack<Pattern> undo=new(),redo=new();
+    readonly Stack<Sheet> undo=new(),redo=new();
     readonly ToolTip hints=new(){InitialDelay=400,ReshowDelay=100,AutoPopDelay=9000};
     readonly StudioButton[] chips=new StudioButton[5],sizes=new StudioButton[3],poses=new StudioButton[3],
         tools=new StudioButton[3],tones=new StudioButton[8];
     readonly Label[] names=new Label[5];
     readonly StudioButton select,blank,undoBtn,redoBtn,swatch,save,help,reset,clear,left,right,zoomOut,zoomIn,fit,palette;
     readonly StudioToggle preview,mirror;
-    readonly Label title,status,coatTitle,markTitle,sizeTitle,colorTitle,dirty,angle;
+    readonly Label title,status,coatTitle,markTitle,sizeTitle,dirty,angle;
     readonly StudioSurface stage=new(),rail=new();
     readonly Panel side=new(),divider=new(),logo=new();
     readonly Font bold=new("Segoe UI",10,FontStyle.Bold),small=new("Segoe UI",9.5f),
@@ -55,6 +55,7 @@ internal sealed partial class CoatStudio:Form
         using var single=new Mutex(true,@"Local\CatCursorStudio_68F90817",out var first);
         if(!first)return 0;
         using var dialog=new CoatStudio(owner);
+        dialog.Shown+=(_,_)=>dialog.OpenRecovery();
         Application.Run(dialog);return 0;
     }
 
@@ -63,6 +64,7 @@ internal sealed partial class CoatStudio:Form
         parent=owner;
         if(parent!=0)ForegroundWatch.GetWindowThreadProcessId(parent,out parentId);
         initial=saved=design=sample?Pattern.Default(Coat.Calico):Pattern.OpeningCoat(Preferences.Load().ActiveCoat);
+        cut=design.Marks.Length;
         Text=BuildInfo.StudioTitle;
         Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         AutoScaleMode=AutoScaleMode.None;
@@ -96,6 +98,9 @@ internal sealed partial class CoatStudio:Form
         undoBtn=Btn("Undo",()=>History(false),"Undo   Ctrl+Z",Undo,true);
         redoBtn=Btn("Redo",()=>History(true),"Redo   Ctrl+Y",Redo,true);
         status=Label("",small);
+        walk=Btn("Play walk",ToggleWalk,"Preview the 28 walking frames   W\nPause and step with comma or period.");
+        walkClock.Tick+=(_,_)=>AdvanceWalk(1);
+        recoveryClock.Tick+=(_,_)=>FlushRecovery();
         status.TextChanged+=(_,_)=>hints.SetToolTip(status,status.Text);
         preview=Toggle("Desktop preview","Desktop preview   P\nWatch your unsaved coat roam in the corner of your desktop.");
         preview.CheckedChanged+=(_,_)=>{
@@ -134,12 +139,16 @@ internal sealed partial class CoatStudio:Form
         }
         side.Controls.Add(divider);
         markTitle=Label("Markings",section);
+        layers=Btn("Layers",ShowLayers,"Choose a layer, swap, merge or clear marks   L\nSave and apply combines both layers.",StudioIcon.Menu);
+        regions=Btn("All parts",ChooseRegion,"Limit the brush, stamps and fills to a region   R",StudioIcon.Menu);
+        stamps=Btn("Stamps",ShowStamps,"Add markings with the brush color   T",StudioIcon.Menu);
+        photo=Btn("Use photo",FromPhoto,"Suggest coat colors and markings from a local photo   H");
         fillPart=Btn("Fill part",ShowParts,"Fill a whole body part with the brush color   F",StudioIcon.Menu);
         mirror=Toggle("Mirror","Mirror strokes on the other side of the cat   M");
         tools[0]=Btn("Brush",()=>Tool(0),"Brush   B",StudioIcon.Brush);
         tools[1]=Btn("Erase",()=>Tool(1),"Erase to the coat pattern   E",Erase);
         tools[2]=Btn("Pick",()=>Tool(2),"Pick a color from the cat   I",Pick);
-        colorTitle=Label("Brush color",bold);
+        tipStyle=Btn("Round brush",ChooseTip,"Set the brush or eraser style   J",StudioIcon.Menu);
         swatch=Btn("",()=>Change(-1),"Choose a custom brush color   C");
         for(int i=0;i<8;i++){
             int n=i;
@@ -152,14 +161,18 @@ internal sealed partial class CoatStudio:Form
             string name=new[]{"Fine","Mid","Wide"}[i];
             sizes[i]=Btn(name,()=>SetSize(n),name+" brush   [ and ] change size",new[]{Fine,Mid,Wide}[i]);
         }
-        palette=Btn("Try a palette",Palettes,"Recolor this pattern and keep your strokes",Paw);
-        clear=Btn("Clear strokes",()=>Edit(design with{Marks=[]}),"Remove brush strokes and keep colors",Clear,true);
+        palette=Btn("Palettes",Palettes,"Recolor this pattern and keep your strokes",Paw);
+        clear=Btn("Clear layer",ClearLayer,"Clear this layer within the selected region",Clear,true);
         reset=Btn("Start over",()=>Edit(initial),"Restore the coat you opened",Reset,true);
         help=Btn("Shortcuts",Shortcuts,"Show keyboard shortcuts   F1",StudioIcon.Keys,true);
         FormClosing+=(_,e)=>{
             if(e.CloseReason==CloseReason.UserClosing&&!committed&&changed&&!sample&&
                MessageBox.Show(this,"Discard your changes to My cat?","Coat Studio",MessageBoxButtons.YesNo,
                    MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)e.Cancel=true;
+        };
+        FormClosed+=(_,e)=>{
+            if(e.CloseReason==CloseReason.UserClosing||committed||!changed)ClearRecovery();
+            else FlushRecovery();
         };
         Activated+=(_,_)=>CatTheme.Refresh();
         HandleCreated+=(_,_)=>Frame(this);
@@ -218,40 +231,45 @@ internal sealed partial class CoatStudio:Form
         At(right,work-gap-200,y,44,36);
         At(angle,work-gap-155,y,57,36);
         At(viewsMenu,work-gap-92,y,92,36);
-        At(status,gap,h-foot,work-2*gap-10,foot);
+        At(status,gap,h-foot,work-2*gap-116,foot);
+        At(walk,work-gap-108,h-foot+(foot-34)/2,108,34);
         int pad=sideWidth<330?14:22,sw=sideWidth-2*pad;
         At(side,work,head,sideWidth,h-head);
         int tall=h-head;
         int content=Math.Min(668,tall);
-        int Y(int value)=>value*content/575;
+        int Y(int value)=>value*content/615;
         void Row(Control c,int x,int top,int width,int height)=>At(c,x+pad,Y(top),width,Y(top+height)-Y(top));
-        Row(coatTitle,0,14,sw-125,38);
-        Row(blank,sw-124,14,124,38);
-        Row(select,0,59,sw,46);
+        Row(coatTitle,0,9,sw-125,38);
+        Row(blank,sw-124,9,124,38);
+        Row(select,0,51,sw,45);
         int step=sw/5;
         for(int i=0;i<5;i++){
-            Row(chips[i],step*i,115,step,55);
-            Row(names[i],step*i,170,step,28);
+            Row(chips[i],step*i,102,step,51);
+            Row(names[i],step*i,153,step,27);
         }
-        Row(divider,0,213,sw,2);
-        Row(markTitle,0,227,sw-210,40);
+        Row(palette,0,187,sw/2-3,38);
+        Row(photo,sw/2+3,187,sw/2-3,38);
+        Row(divider,0,234,sw,2);
+        Row(markTitle,0,241,sw-210,40);
         markTitle.Text=sw<310?"Paint":"Markings";
-        Row(fillPart,sw-207,228,98,38);
-        Row(mirror,sw-102,227,102,40);
+        Row(fillPart,sw-207,242,98,38);
+        Row(mirror,sw-102,241,102,40);
         int third=(sw+6)/3;
-        for(int i=0;i<3;i++)Row(tools[i],third*i,277,third-6,44);
-        Row(colorTitle,0,333,sw-126,42);
-        Row(swatch,sw-126,333,126,42);
-        for(int i=0;i<8;i++)Row(tones[i],sw*i/8,382,sw*(i+1)/8-sw*i/8,42);
-        Row(sizeTitle,0,437,44,40);
+        for(int i=0;i<3;i++)Row(tools[i],third*i,286,third-6,42);
+        Row(layers,0,333,sw/2-3,39);
+        Row(regions,sw/2+3,333,sw/2-3,39);
+        Row(tipStyle,0,377,sw-132,42);
+        Row(swatch,sw-126,377,126,42);
+        for(int i=0;i<8;i++)Row(tones[i],sw*i/8,421,sw*(i+1)/8-sw*i/8,42);
+        Row(sizeTitle,0,469,44,40);
         for(int i=0;i<3;i++){
             int piece=(sw-42)/3;
-            Row(sizes[i],46+piece*i,437,piece-4,40);
+            Row(sizes[i],46+piece*i,469,piece-4,40);
         }
-        Row(palette,0,489,sw/2+5,40);
-        Row(clear,sw/2+10,489,sw/2-10,40);
-        Row(reset,0,534,sw/2,38);
-        Row(help,sw/2+4,534,sw/2-4,38);
+        Row(stamps,0,516,sw/2-3,40);
+        Row(clear,sw/2+3,516,sw/2-3,40);
+        Row(reset,0,562,sw/2,38);
+        Row(help,sw/2+4,562,sw/2-4,38);
         Place();
     }
     protected override void OnPaint(PaintEventArgs e){
@@ -262,6 +280,7 @@ internal sealed partial class CoatStudio:Form
     }
     protected override void Dispose(bool disposing){
         if(disposing){
+            walkClock.Dispose();recoveryClock.Dispose();
             CatTheme.Changed-=Theme;playground?.Dispose();hints.Dispose();image.Dispose();bank?.Dispose();model.Dispose();PhotoSample.Forget();
             bold.Dispose();small.Dispose();large.Dispose();section.Dispose();
         }

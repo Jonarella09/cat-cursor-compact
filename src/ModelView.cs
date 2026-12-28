@@ -22,13 +22,17 @@ internal sealed partial class ModelView:IDisposable
         internal readonly V[] centers=new V[61];
         internal readonly V Core,Head,BX,BY,BZ,HX,HY,HZ;
         internal Rig(int key){
-            using var f=File.OpenRead(Path.Combine(AppContext.BaseDirectory,"Markings.rig"));
-            Span<byte> bytes=stackalloc byte[1408];
-            f.ReadExactly(bytes[..16]);
-            if(!bytes[..4].SequenceEqual("RIG1"u8)||BitConverter.ToInt32(bytes[4..])!=1408)
+            const int stride=1408,poses=FineBank.Start+3136*12+1280*2;
+            using var f=RigReader.OpenHandle(Path.Combine(AppContext.BaseDirectory,"Markings.rig"),
+                FileMode.Open,FileAccess.Read,FileShare.Read,FileOptions.RandomAccess);
+            Span<byte> bytes=stackalloc byte[stride];
+            // RG68 exposes the original header and returns whole aligned poses within a block.
+            if(RigReader.Read(f,bytes[..16],0)!=16||!bytes[..4].SequenceEqual("RIG1"u8)||
+               BitConverter.ToInt32(bytes[4..])!=stride||BitConverter.ToInt32(bytes[8..])!=FineBank.Start||
+               BitConverter.ToInt32(bytes[12..])!=poses||RigReader.GetLength(f)!=16L+poses*stride)
                 throw new InvalidDataException("Coat Studio needs a compatible Markings.rig.");
-            f.Position=16+1408L*key;
-            f.ReadExactly(bytes);
+            if((uint)key>=FineBank.Start||RigReader.Read(f,bytes,16+stride*key)!=stride)
+                throw new InvalidDataException("Incomplete Coat Studio pose.");
             float[] d=new float[692];
             var raw=MemoryMarshal.Cast<byte,Half>(bytes);
             for(int i=0;i<d.Length;i++)d[i]=(float)raw[i];

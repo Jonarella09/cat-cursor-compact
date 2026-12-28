@@ -68,8 +68,11 @@ internal sealed class CatMenuRenderer :ToolStripProfessionalRenderer
     protected override void OnRenderImageMargin(ToolStripRenderEventArgs e){}
     protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e){
         if(!e.Item.Selected||!e.Item.Enabled)return;
-        using var b=new SolidBrush(CatTheme.Soft);
-        e.Graphics.FillRectangle(b,3,0,e.Item.Width-6,e.Item.Height);
+        var save=e.Graphics.Save();
+        e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
+        int inset=Math.Max(3,e.Item.Height/8);
+        Desk.Box(e.Graphics,new(inset,1,e.Item.Width-inset*2,e.Item.Height-3),CatTheme.Soft,Math.Max(4,inset*2));
+        e.Graphics.Restore(save);
     }
     protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e){
         e.TextColor=!e.Item.Enabled?CatTheme.Muted:e.Item.Selected?(CatTheme.Contrast?CatTheme.AccentInk:CatTheme.Accent):CatTheme.Ink;

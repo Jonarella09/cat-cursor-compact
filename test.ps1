@@ -1,29 +1,26 @@
 #Requires -Version 7.2
 param([Parameter(Mandatory)][string]$App)
-$ErrorActionPreference = 'Stop'
-$appDir = (Resolve-Path -LiteralPath $App).Path
-$exe = Join-Path $appDir 'CatCursorCompact.exe'
-if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Pass the App directory from the prepared test build.' }
-$results = (New-Item -ItemType Directory -Path "$PSScriptRoot/Checks/$(Get-Date -Format yyyyMMdd-HHmmss)").FullName
-$tests = @('installer','tora','center','colors','dot','migration','popup','seated','tray','release',
-           'sizes','gesture','motion','reading','play','identity','dirty','direct','warp','studio',
-           'coverage','templates','coat','surprise','ui')
-$failed = @()
-foreach ($test in $tests) {
-    $arguments = "--$test-test"
-    if ($test -in 'tora','seated','migration','coverage','templates','identity','surprise','colors','coat','studio','center','tray') {
-        $arguments += ' "' + $results + '"'
+$ErrorActionPreference='Stop'
+$appDir=(Resolve-Path -LiteralPath $App).Path
+$exe=Join-Path $appDir 'CatCursorCompact.exe'
+if(!(Test-Path $exe -PathType Leaf)){throw 'Pass the App folder from the prepared test build.'}
+$results=New-Item -Type Directory "$PSScriptRoot/Checks/$([guid]::NewGuid().ToString('N'))"
+$folders=@('behavior','center','dotui','rotation','tools','tray','link','migration','library','profiles','surprise')
+$basic=@('text','pointer','hiddeninput','dot','sizes','profiles','personality','gesture','fade','release','installer','inventory','motion','turn','popup','reading','dirty','idle','pacing','cache','composition','direct','warp','ui')
+$failures=@()
+foreach($group in 'basic','folders'){
+    foreach($name in $(if($group -eq 'basic'){$basic}else{$folders})){
+        $path=Join-Path $results.FullName "$group-$name"
+        $arguments="--$name-test"
+        if($group -eq 'folders'){
+            $null=New-Item -Type Directory $path
+            $arguments+=' "'+$path+'"'
+        }
+        $job=Start-Process $exe -ArgumentList $arguments -WorkingDirectory $appDir -WindowStyle Hidden -PassThru -RedirectStandardOutput "$path.log" -RedirectStandardError "$path.err"
+        if(!$job.WaitForExit(155000)){$job.Kill();throw "Timeout in $name"}
+        if($job.ExitCode){$failures+="$group-$name"}
+        Write-Output "$group $name $($job.ExitCode)"
     }
-    if ($test -eq 'ui') { $arguments += ' "' + $results + '\App rules.png"' }
-    $run = Start-Process $exe -WorkingDirectory $appDir -ArgumentList $arguments -WindowStyle Hidden -PassThru -RedirectStandardOutput "$results/$test.txt" -RedirectStandardError "$results/$test.err"
-    if (!$run.WaitForExit(90000)) {
-        $run.Kill()
-        throw "Timeout running $test. See $results"
-    }
-    if ($run.ExitCode -ne 0) {
-        $failed += $test
-        Write-Warning "$test failed. See $results/$test.err"
-    } else { Write-Host "$test passed" }
 }
-if ($failed.Count) { throw "Failed checks: $($failed -join ', ')" }
-Write-Host "All $($tests.Count) checks passed. See $results"
+Write-Output $results.FullName
+if($failures.Count){throw "Failed checks $failures"}

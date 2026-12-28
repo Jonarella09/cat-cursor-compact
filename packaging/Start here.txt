@@ -1,57 +1,31 @@
-Cat Cursor Compact 5.0.1 Direct
-Offline preparation kit for Windows 11 x64 (Setup 2)
-This update fixes unwanted Do Not Disturb changes while the cat moves.
+Cat Cursor Compact 6.0.1
+Windows 11 x64  /  Offline setup
 
-1. Extract the entire archive to a new writable folder on a local drive.
-   Keep the extracted folder separate from any copy you already use.
-   We recommend 3 GB free on that drive. A fresh setup checks for
-   2,600 MB of free space for the animation files and temporary work.
+Extract the whole ZIP to a new writable folder. Keep the old copy for now.
+Open Prepare Cat Cursor.exe and select Start. Setup checks each file and
+places Cat Cursor Compact beside the installer. If setup stops, try Open log.
+Do not put a new kit on top of an older installation.
 
-2. Open Prepare Cat Cursor.exe and click Start. The first setup takes
-   several minutes. It works offline. You can stop and retry in the same
-   folder. Leave the Setup folder beside the preparation program.
+Save any Studio work and exit the old cat from the tray. In Cat Cursor Compact,
+open Cat Cursor with dot.exe to show a marker or App\CatCursorCompact.exe
+to keep the Windows arrow. Keep the whole Cat Cursor Compact folder together.
+Leave Installed files.json in place for future updates.
 
-3. When the check finishes, click Open folder. Keep the new folder
-   named Cat Cursor Compact. Open Cat Cursor with dot.exe inside it.
-   To keep the Windows arrow, open App\CatCursorCompact.exe instead.
-   If another copy is running, exit it from the tray first.
+Switching from a preview
+Save a backup via Search & tools > Back up settings before switching.
+Accept the transfer if offered. Otherwise use Search & tools > Restore.
+Check your coat, app rules, Windows startup and shortcuts before retiring
+the old folder. Settings and artwork stay local to each copy.
 
-Upgrading to 5.0.1? Use this ZIP even if Check now says you're up
-to date. Older copies only check for major releases. Save and
-close Coat Studio before you exit your old copy.
+Find the cat in the notification area
+Open Cat Cursor to pick a coat. Press Ctrl+P to try the marker. Press Ctrl+K
+to search or make a backup. Under Windows, start the cat at sign-in and
+manage shortcuts. Under Updates, choose Check now to view stable releases.
 
-For a ZIP upgrade, keep your old folder. Accept the transfer prompt
-if offered. Check your coat, settings and Movement > Start with Windows.
-To import a design yourself, choose Updates > Import coat, then open
-App\My cat.json from your old copy.
+The executables are unsigned. Only share the original, unused ZIP.
+Your installed folder can include private artwork, rules and local settings.
 
-From 5.0.1, Updates > Check now includes stable fixes, feature
-updates and major releases. Only major releases trigger alerts.
-
-For future starts, open the app directly in Cat Cursor Compact.
-You can move that whole folder to another writable location. After it
-has been moved out, the preparation kit is no longer needed. Enable
-Start with Windows from the folder you plan to keep.
-
-The kit recreates the 5.0.1 portable folder. Installed size
-is about 1.54 GB. Your preferences, custom coats and exclusions stay
-with your old copy until you explicitly transfer them. No installer
-service, startup registration, system runtime or download is required.
-
-If setup stops, read the message and choose Open log. Each attempt
-is recorded in Setup\setup.log if the folder is writable. Logs are
-local and can include file paths. Review them before sharing.
-For a long path, move the entire Cat Cursor Offline Kit to a shorter
-writable path such as D:\Cats and run Prepare Cat Cursor.exe there.
-For low space, free the amount shown on the indicated drive, or move
-the entire kit to another local drive. Keep any existing copy separate.
-A mismatch stops setup before the prepared folder is made available.
-
-The Windows executables are unsigned. Check the SHA-256 supplied with this ZIP.
-Keep Windows security protections enabled. Do not run an untrusted copy.
-The original cat and motion reference are by @bitan_builds at
+Original cat artwork and motion reference by @bitan_builds
 https://cat-cursor-xi.vercel.app/#play
-Public redistribution permission remains unconfirmed.
-Preparation tool credits are in Setup\Notices. Runtime notices are
-included with Cat Cursor Compact.
-
+Personal evaluation only. Public redistribution rights for the
+artwork have not been confirmed. Runtime licenses are in Notices.

@@ -46,6 +46,9 @@ internal sealed class MenuTracker : IDisposable
     readonly Action changed;
     bool listening,opening,dirty,native,taskbar;
     long probeUntil,closeUntil,nextScan,recent,orderDue;
+    // A coarse 15.6 ms clock can report 46 ms after a real 54 ms wait. Use one
+    // monotonic clock for all short probes without changing the timer period.
+    static long ClockMs => System.Diagnostics.Stopwatch.GetElapsedTime(0).Ticks / TimeSpan.TicksPerMillisecond;
     int retries;
     Point anchor;
     internal bool Watching=>native||popup!=0||probeUntil!=0||closeUntil!=0||dirty;
@@ -66,7 +69,7 @@ internal sealed class MenuTracker : IDisposable
                 if(popup==0&&!native&&Above(tip))return;
             }else{
                 if(k is Kind.Widget or Kind.Shell or Kind.Browser or Kind.Xaml &&
-                    !Watching&&Environment.TickCount64>recent)return;
+                    !Watching&&ClockMs>recent)return;
                 hint=target;
             }
         }else if(handle==hook){if(evt is 4 or 6)opening=true;}
@@ -131,7 +134,7 @@ internal sealed class MenuTracker : IDisposable
     }
     bool pressedOnBar;
     internal void ContextDown(Point p,nint root=0){
-        anchor=p;recent=Environment.TickCount64+900;
+        anchor=p;recent=ClockMs+900;
         pressedOnBar=Identify(root!=0?root:GetAncestor(WindowFromPoint(p),2)) is Kind.Bar or Kind.Tray;
     }
     internal bool Active(Point p,bool nativeMenu,bool rightReleased,bool leftPressed){
@@ -141,7 +144,7 @@ internal sealed class MenuTracker : IDisposable
             shows=SetWinEventHook(0x8002,0x8002,0,callback,0,0,0);
         }
         if(!Watching&&!nativeMenu&&!rightReleased&&!leftPressed)return false;
-        long now=Environment.TickCount64;
+        long now=ClockMs;
         bool input=leftPressed||rightReleased;
         if(input){
             anchor=p;recent=now+900;

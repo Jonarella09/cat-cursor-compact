@@ -21,6 +21,10 @@ internal static partial class DirectUpdate
 
     // The receipt cannot authorize a new path. Only shipped names in the compiled
     // inventory, still containing the installed bytes, are eligible for removal.
+    static HashSet<string> CurrentNames(){
+        using var stream=typeof(DirectUpdate).Assembly.GetManifestResourceStream("CatCursor.CurrentNames")!;
+        return new(JsonSerializer.Deserialize<string[]>(stream)!,StringComparer.OrdinalIgnoreCase);
+    }
     static int Reclaim(string backup){
         string receipt=Path.Combine(backup,Receipt);
         if(!PlainDirectory(backup)||!File.Exists(receipt)||new FileInfo(receipt).Length>1024*1024||
@@ -31,12 +35,14 @@ internal static partial class DirectUpdate
         var dirs=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         int removed=0;
         bool complete=true;
-        foreach(var file in known.RootElement.EnumerateObject()){
-            if(!data.RootElement.TryGetProperty(file.Name,out var value))continue;
-            string path=SafePath(backup,file.Name);
+        var approved=CurrentNames();
+        foreach(var file in known.RootElement.EnumerateObject())approved.Add(file.Name);
+        foreach(string name in approved){
+            if(!data.RootElement.TryGetProperty(name,out var value))continue;
+            string path=SafePath(backup,name);
             try{
                 if(!PlainParents(backup,path)||!File.Exists(path))continue;
-                var entry=new Entry(file.Name,value[0].GetInt64(),value[1].GetString()??"");
+                var entry=new Entry(name,value[0].GetInt64(),value[1].GetString()??"");
                 if(!entry.Match(path)){complete=false;continue;}
                 File.Delete(path);
                 removed++;
@@ -97,7 +103,9 @@ internal static partial class DirectUpdate
         using var data=JsonDocument.Parse(File.ReadAllText(Path.Combine(source,Receipt)));
         foreach(var p in data.RootElement.EnumerateObject())
             items.Add(new Entry(p.Name,p.Value[0].GetInt64(),p.Value[1].GetString()!));
-        Require(items.Count==392&&items.All(e=>e.Match(SafePath(source,e.Name))),"Incomplete test inventory.");
+        var expected=CurrentNames();
+        Require(expected.Count==items.Count&&expected.SetEquals(items.Select(e=>e.Name))&&
+            items.All(e=>e.Match(SafePath(source,e.Name))),"Incomplete test inventory.");
         var sandbox=Directory.CreateTempSubdirectory("CatUpdateInventory-");
         var staged=MakeStage(Path.Combine(sandbox.FullName,"Empty"),source,items,(_,_)=>{},default);
         var old=Path.Combine(sandbox.FullName,"Cat Cursor Compact.previous-"+Guid.NewGuid().ToString("N"));
@@ -119,14 +127,16 @@ internal static partial class DirectUpdate
             return new(name,new FileInfo(path).Length,Hash(path));
         }
         var files=new List<Entry>{Sample("App/CatCursorCompact.dll","release file"),Sample("App/CatCursorCompact.exe","original"),
+            Sample("App/CoatMap.bin","coat map"),Sample("App/CoatOrigins.bin","origin map"),Sample("App/FineMap.bin","detail map"),
             Sample("App/My cat.json","custom"),Sample("App/other.txt","unrelated")};
         if(Reclaim(folder)!=0)throw new Exception("Missing receipt accepted");
         WriteInventory(folder,files);
         File.WriteAllText(Path.Combine(app,ExeName),"modified");
-        if(Reclaim(folder)!=1||File.Exists(Path.Combine(app,"CatCursorCompact.dll"))||
+        if(Reclaim(folder)!=4||File.Exists(Path.Combine(app,"CatCursorCompact.dll"))||
+            new[]{"CoatMap.bin","CoatOrigins.bin","FineMap.bin"}.Any(name=>File.Exists(Path.Combine(app,name)))||
             File.ReadAllText(Path.Combine(app,ExeName))!="modified"||
             File.ReadAllText(Path.Combine(app,"My cat.json"))!="custom"||
             File.ReadAllText(Path.Combine(app,"other.txt"))!="unrelated")throw new Exception("Receipt cleanup failed");
-        Console.WriteLine("Cleanup removed only matching program data. Protected modified, custom and unlisted files.");
+        Console.WriteLine("Cleanup reclaimed all three legacy coat maps and the matching app file. Protected modified, custom and unlisted files.");
     }
 }

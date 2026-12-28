@@ -8,11 +8,10 @@ using static System.Math;
 internal sealed class Gaze : IDisposable
 {
     const int Poses=3136, Choices=12, N=180;
-    readonly SafeFileHandle file;
-    readonly int[] offsets=new int[Poses*Choices+1];
+    readonly Packed.Info? file; readonly CoatSource source;
     readonly byte[] metadata=new byte[Poses*6];
-    readonly uint[] palette;
-    readonly byte[] packed;
+    readonly uint[] palette=[];
+    readonly byte[] packed=[];
     int last=-1;
     double head,tail,priorAngle;
     int chosen;
@@ -21,12 +20,20 @@ internal sealed class Gaze : IDisposable
         get=>enabled;
         set{enabled=value;if(!value)Reset();}
     }
+    internal bool Generated=>file==null;
     internal bool Settling=>chosen!=0;
 
     internal Gaze(bool orange,CoatSource coat)
     {
         var path=Path.Combine(AppContext.BaseDirectory,orange?"OrangeGaze.frames":"Gaze.frames");
-        file=File.OpenHandle(path,FileMode.Open,FileAccess.Read,FileShare.Read,FileOptions.RandomAccess);
+        source=coat;if(!File.Exists(path)){
+        using var stream=File.OpenRead(Path.Combine(AppContext.BaseDirectory,"Draw","gaze.bin"));
+        using var read=new System.IO.Compression.DeflateStream(stream,System.IO.Compression.CompressionMode.Decompress);
+        byte[] data=new byte[Poses*20];
+        read.ReadExactly(data);
+        if(read.ReadByte()!=-1)throw new InvalidDataException("Trailing metadata");
+        for(int i=0;i<Poses;i++)data.AsSpan(((orange?Poses:0)+i)*10,6).CopyTo(metadata.AsSpan(i*6));
+     return;}file=Packed.OpenHandle(path,FileMode.Open,FileAccess.Read,FileShare.Read,FileOptions.RandomAccess);
         try{
             Span<byte> header=stackalloc byte[16];
             Read(0,header);
@@ -35,16 +42,16 @@ internal sealed class Gaze : IDisposable
                 BitConverter.ToInt32(header[8..])!=Choices||colors is <1 or >65536)
                 throw new InvalidDataException("Invalid motion patch header.");
             palette=new uint[colors];
-            Read(16,MemoryMarshal.AsBytes(offsets.AsSpan()));
-            int start=16+offsets.Length*4;
+            if(file.count!=Poses*Choices)throw new InvalidDataException("Record count");
+            int start=16+(file.count+1)*4;
             Read(start,metadata);start+=metadata.Length;
             Read(start,MemoryMarshal.AsBytes(palette.AsSpan()));
             Coats.Recolor(palette,coat);
-            if(offsets[0]!=start+colors*4||offsets[^1]!=RandomAccess.GetLength(file))
+            if(file.prefix!=start+colors*4)
                 throw new InvalidDataException("Incomplete motion patches.");
             int max=0;
-            for(int i=1;i<offsets.Length;i++){
-                int size=offsets[i]-offsets[i-1];
+            for(int i=1;i<(file.count+1);i++){
+                int size=file.Size(i-1);
                 if(size is <0 or >65536)throw new InvalidDataException("Invalid patch length.");
                 max=Max(max,size);
             }
@@ -55,7 +62,7 @@ internal sealed class Gaze : IDisposable
     void Read(int position,Span<byte> dst)
     {
         while(!dst.IsEmpty){
-            int n=RandomAccess.Read(file,dst,position);
+            int n=Packed.Read(file!,dst,position);
             if(n<=0)throw new EndOfStreamException();
             dst=dst[n..];position+=n;
         }
@@ -110,13 +117,14 @@ internal sealed class Gaze : IDisposable
         =>(uint)key<Poses&&(uint)(variant-1)<Choices&&
           ((metadata[6*key]|(metadata[6*key+1]<<8))&(1<<(variant-1)))==0;
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
     internal void Apply(int key,int variant,Span<uint> pixels,ref Rectangle bounds)
     {
         if(variant==0||!enabled)return;
         if(!Available(key,variant))throw new ArgumentOutOfRangeException(nameof(variant));
         int id=key*Choices+variant-1;
-        var bytes=packed.AsSpan(0,offsets[id+1]-offsets[id]);
-        if(last!=id){Read(offsets[id],bytes);last=id;}
+        if(file==null){DrawWorker.Get(17,id,source,pixels,out _,out _,out _);}else{var bytes=packed.AsSpan(0,file.Size(id));
+        if(last!=id){file.Record(id,bytes);last=id;}
         int p=0;
         for(int i=0;i<bytes.Length;){
             int op=bytes[i++];
@@ -130,12 +138,12 @@ internal sealed class Gaze : IDisposable
                 int n=bytes[i++];pixels.Slice(p,n).Fill(palette[op-252]);p+=n;
             }
         }
-        var box=metadata.AsSpan(6*key+2,4);
+        }var box=metadata.AsSpan(6*key+2,4);
         var merged=Rectangle.Union(bounds,new(box[0],box[1],box[2],box[3]));
         if(merged.Width is <1 or >171||merged.Height is <1 or >149||merged.Right>N||merged.Bottom>N)
             throw new InvalidDataException("Invalid motion patch bounds.");
         bounds=merged;
     }
 
-    public void Dispose()=>file.Dispose();
+    public void Dispose()=>file?.Dispose();
 }

@@ -4,7 +4,7 @@ using T=CatTheme;
 
 // Owned only by the Studio process. The caller receives a pigment, never a
 // filename or any photo metadata. A source can be reused for multiple swatches.
-internal sealed class PhotoSample:Form
+internal sealed partial class PhotoSample:Form
 {
     static Bitmap? reference;
     static Bitmap LoadImage(string path){
@@ -24,7 +24,7 @@ internal sealed class PhotoSample:Form
     }
     internal static void Forget(){reference?.Dispose();reference=null;}
     static bool OpenFile(Form parent){
-        using var choose=new OpenFileDialog{Filter="Photos|*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff",Title="Choose a reference photo",RestoreDirectory=true};
+        using var choose=new OpenFileDialog{Filter="Photos|*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff",Title="Choose a reference photo",RestoreDirectory=true,AddToRecent=false};
         if(choose.ShowDialog(parent)!=DialogResult.OK)return false;
         try{var next=LoadImage(choose.FileName);Forget();reference=next;return true;}
         catch(Exception e)when(e is ArgumentException or IOException or InvalidDataException or OutOfMemoryException or System.Runtime.InteropServices.ExternalException or UnauthorizedAccessException){
@@ -48,7 +48,8 @@ internal sealed class PhotoSample:Form
     int? selected;
     Rectangle region;
     int D(int n)=>(int)Math.Round(n*DeviceDpi/96d);
-    PhotoSample(Bitmap input,Action<int> watch){
+    PhotoSample(Bitmap input,Action<int> watch,bool suggestions=false){
+        suggest=suggestions;
         source=input;changed=watch;
         Text="Coat Studio   /   Photo";FormBorderStyle=FormBorderStyle.FixedDialog;
         BackColor=T.Paper;ForeColor=T.Ink;Font=body;KeyPreview=true;
@@ -61,21 +62,22 @@ internal sealed class PhotoSample:Form
             var b=new StudioButton{Text=text,Bounds=new(x,y,D(width),D(38))};
             Controls.Add(b);b.Click+=(_,_)=>action();return b;
         }
-        Controls.Add(new Label{Text="Sample a photo",Font=heading,TextAlign=ContentAlignment.MiddleLeft,Bounds=new(D(20),D(9),D(235),D(40))});
+        Controls.Add(new Label{Text=suggest?"Find coat colors":"Sample a photo",Font=heading,TextAlign=ContentAlignment.MiddleLeft,Bounds=new(D(20),D(9),D(235),D(40))});
         Btn("Change photo",w-D(282),D(10),140,()=>{if(OpenFile(this)){source=reference!;ResetPicture();}});
         Btn("Remove",w-D(132),D(10),112,()=>{Forget();DialogResult=DialogResult.Cancel;}).Quiet=true;
         area.Bounds=new(D(20),D(58),w-D(40),Math.Max(1,h-D(161)));
-        area.AccessibleName="Reference photo. Click or use arrow keys to sample. Shift moves ten pixels.";
+        area.AccessibleName=suggest?"Reference photo. Move the box with arrow keys. Shift moves faster.":
+            "Reference photo. Click or use arrow keys to sample. Shift moves ten pixels.";
         area.Cursor=Cursors.Cross;area.Paint+=Draw;
         area.MouseDown+=(_,e)=>{if(e.Button==MouseButtons.Left){area.Focus();area.Capture=true;SelectPoint(e.Location);}};
-        area.MouseMove+=(_,e)=>{if(area.Capture)SelectPoint(e.Location);};
+        area.MouseMove+=(_,e)=>{if(area.Capture&&e.Button==MouseButtons.Left)SelectPoint(e.Location);};
         area.MouseUp+=(_,_)=>area.Capture=false;
         Controls.Add(area);
         info=new Label{Bounds=new(D(20),h-D(98),w-D(30),D(30)),TextAlign=ContentAlignment.MiddleLeft,ForeColor=T.Muted};
         Controls.Add(info);
-        color=Btn("",D(20),h-D(58),152,()=>{});color.TabStop=false;
+        color=Btn("",D(20),h-D(58),152,()=>{if(suggest&&ideas.Length>0)DialogResult=DialogResult.OK;});color.TabStop=false;
         CancelButton=Btn("Cancel",w-D(292),h-D(58),110,()=>DialogResult=DialogResult.Cancel);
-        apply=Btn("Use sample",w-D(170),h-D(58),150,()=>DialogResult=DialogResult.OK);
+        apply=Btn(suggest?"See ideas":"Use sample",w-D(170),h-D(58),150,()=>DialogResult=DialogResult.OK);
         apply.Primary=true;AcceptButton=apply;
         ResetPicture();
     }
@@ -86,14 +88,25 @@ internal sealed class PhotoSample:Form
         region=new((area.Width-w)/2,(area.Height-h)/2,w,h);
         pixel=new(source.Width/2,source.Height/2);
         selected=null;apply.Enabled=false;color.Text="Pick a color";color.Swatch=null;
+        color.AccessibleName=color.Text;ActiveControl=area;
         info.Text="Click or drag to sample. Use the arrow keys for single pixels.";
+        if(suggest)FindColors();
         area.Invalidate();
     }
     void SelectPoint(Point point){
-        if(region.Contains(point))Sample((int)((point.X-region.X+.5)*source.Width/region.Width),(int)((point.Y-region.Y+.5)*source.Height/region.Height));
+        if(!region.Contains(point))return;
+        int x=(int)((point.X-region.X+.5)*source.Width/region.Width);
+        int y=(int)((point.Y-region.Y+.5)*source.Height/region.Height);
+        if(suggest){
+            x=Math.Clamp(x,sampleBounds.Width/2,source.Width-sampleBounds.Width+sampleBounds.Width/2);
+            y=Math.Clamp(y,sampleBounds.Height/2,source.Height-sampleBounds.Height+sampleBounds.Height/2);
+            if(pixel==new Point(x,y))return;
+        }
+        Sample(x,y);
     }
     void Sample(int x,int y){
         pixel=new(Math.Clamp(x,0,source.Width-1),Math.Clamp(y,0,source.Height-1));
+        if(suggest){FindColors();area.Invalidate();return;}
         var c=source.GetPixel(pixel.X,pixel.Y);
         selected=c.A==0?null:c.ToArgb()&0xffffff;
         apply.Enabled=selected.HasValue;
@@ -113,6 +126,14 @@ internal sealed class PhotoSample:Form
             frame.DrawImage(source,region);
         }
         g.DrawImageUnscaled(background,Point.Empty);
+        if(suggest){
+            float sx=region.Width/(float)source.Width,sy=region.Height/(float)source.Height;
+            var rect=new RectangleF(region.Left+sampleBounds.Left*sx,region.Top+sampleBounds.Top*sy,
+                Math.Max(1,sampleBounds.Width*sx-1),Math.Max(1,sampleBounds.Height*sy-1));
+            using var outside=new Pen(Color.FromArgb(180,Color.Black),D(4));
+            using var inside=new Pen(Color.White,D(2)){DashStyle=DashStyle.Dash};
+            g.DrawRectangle(outside,rect);g.DrawRectangle(inside,rect);return;
+        }
         if(selected==null)return;
         int x=region.Left+(int)((pixel.X+.5)*region.Width/source.Width),y=region.Top+(int)((pixel.Y+.5)*region.Height/source.Height);
         using var white=new Pen(Color.White,D(3));
@@ -127,7 +148,13 @@ internal sealed class PhotoSample:Form
         g.DrawRectangle(white,left+5*step,top+5*step,step,step);g.DrawRectangle(black,left+5*step,top+5*step,step,step);
     }
     protected override bool ProcessCmdKey(ref Message m,Keys keys){
+        if((keys&(Keys.Alt|Keys.Control))!=0)return base.ProcessCmdKey(ref m,keys);
         int d=(keys&Keys.Shift)!=0?10:1;
+        if(suggest){
+            bool horizontal=(keys&Keys.KeyCode) is Keys.Left or Keys.Right;
+            int extent=horizontal?source.Width:source.Height;
+            d=Math.Min(d*Math.Max(1,extent/100),Math.Max(1,extent/10));
+        }
         switch(keys&Keys.KeyCode){
             case Keys.Left:Sample(pixel.X-d,pixel.Y);break;
             case Keys.Right:Sample(pixel.X+d,pixel.Y);break;
@@ -150,7 +177,16 @@ internal sealed class PhotoSample:Form
         form.Sample(100,60);
         using var sample=new Bitmap(form.area.Width,form.area.Height);
         form.area.DrawToBitmap(sample,form.area.ClientRectangle);
-        Console.WriteLine("Photo loading, pixel selection, alpha, bounds and magnifier passed.");
+        using var ideasForm=new PhotoSample(loaded,_=>{},true);
+        ideasForm.Sample(-1,-1);
+        Message msg=default;
+        ideasForm.ProcessCmdKey(ref msg,Keys.Right);
+        var areaBox=ideasForm.sampleBounds;
+        if(areaBox.Left!=2)throw new InvalidOperationException("Photo box arrow at edge");
+        ideasForm.ProcessCmdKey(ref msg,Keys.Shift|Keys.Right);
+        areaBox=ideasForm.sampleBounds;
+        if(areaBox.Left!=22)throw new InvalidOperationException("Photo box quick move");
+        Console.WriteLine("Photo loading, pixel selection, keyboard selection, alpha, bounds and magnifier passed.");
     }
     protected override void Dispose(bool disposing){
         if(disposing){background?.Dispose();body.Dispose();heading.Dispose();}

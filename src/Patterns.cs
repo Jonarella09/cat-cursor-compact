@@ -1,8 +1,9 @@
 using System.Numerics;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 // The first three swatches are pigments. The last two are the iris and sticker.
-internal sealed record Pattern(Coat Base,int[] Ink,Spot[] Marks)
+internal sealed record Pattern([property:JsonRequired] Coat Base,[property:JsonRequired] int[] Ink,[property:JsonRequired] Spot[] Marks)
 {
     internal static readonly Coat[] LegacyTemplates=[Coat.Tuxedo,Coat.Calico,Coat.SealPoint,Coat.Cow,Coat.Marmalade,Coat.Tortie];
     internal static readonly Coat[] Templates=[..LegacyTemplates,Coat.Tora];
@@ -47,8 +48,12 @@ internal sealed record Pattern(Coat Base,int[] Ink,Spot[] Marks)
         finally{if(File.Exists(temp))File.Delete(temp);}
     }
 }
-internal readonly record struct Spot(int Part,float X,float Y,float Z,float Radius,int Color,
-    [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]bool Fill=false)
+// Zero is meaningful for every field except Radius. Do not repair missing paint data
+// by silently turning it into black paint at the origin. Old designs omit only Fill.
+internal readonly record struct Spot(
+    [property:JsonRequired] int Part,[property:JsonRequired] float X,[property:JsonRequired] float Y,
+    [property:JsonRequired] float Z,[property:JsonRequired] float Radius,[property:JsonRequired] int Color,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]bool Fill=false)
 {
     internal static Spot Whole(int part,int rgb)=>new(part,0,0,0,1,rgb,true);
     internal bool Valid=>(!Fill||(X==0&&Y==0&&Z==0&&Radius==1&&Color>=0))&&(uint)Part<=8&&Math.Abs(X)<128&&Math.Abs(Y)<128&&Math.Abs(Z)<128&&Radius>=1&&Radius<=20&&Color>=-1&&Color<=0xffffff;

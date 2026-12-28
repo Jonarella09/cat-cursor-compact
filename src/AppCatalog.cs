@@ -8,6 +8,25 @@ internal sealed record AppEntry(string Id, string Name, string Exe, string Path,
 
 internal static class AppCatalog
 {
+    [DllImport("user32.dll")] static extern nint GetForegroundWindow();
+    // Only the explicit Pick window action calls this. Resolve one foreground
+    // window, without inspecting its title, document, input or launch arguments.
+    internal static AppEntry? PickWindow()
+    {
+        nint window=GetForegroundWindow();
+        if(window==0||GetWindowThreadProcessId(window,out var pid)==0||
+           ForegroundWatch.Transient(window,pid))return null;
+        string id=GetId(pid,out string exe);
+        if(exe=="exe:applicationframehost.exe"){
+            uint child=PackagedChild(window,pid);
+            if(child==0)return null;
+            id=GetId(child,out exe);
+        }
+        if(id.Length<=4||exe==ForegroundWatch.SettingsExe)return null;
+        string file=exe.Length>4?exe[4..]:"";
+        return new(id,file.Length==0?id[4..]:Path.GetFileNameWithoutExtension(file),
+            file,"","","",true,true,false);
+    }
     // A few packaged apps still put the app's surface inside ApplicationFrameHost.
     // Keep the host as a separately matchable identity. Inspect only visible children.
     internal static uint PackagedChild(nint window,uint host)

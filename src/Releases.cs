@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 using System.Diagnostics;
 using T=CatTheme;
 
-internal sealed record StableRelease(Version Version,string Tag,string Source,string? Zip,string[]? Changes=null){
+internal sealed record StableRelease(Version Version,string Tag,string Source,string? Zip,string[]? Changes=null,bool Important=false){
     internal static readonly Version Current=Version.Parse(typeof(BuildInfo).Assembly.GetName().Version!.ToString(3));
     internal string Kind(Version installed)=>Version.Major>installed.Major?"Major upgrade":
         Version.Minor>installed.Minor?"Feature update":"Bug fix";
@@ -55,12 +55,14 @@ internal sealed record StableRelease(Version Version,string Tag,string Source,st
         if(!name.StartsWith("catcursorcompact")||!name.EndsWith("x64zip"))return 0;
         return name.Contains("offlinesetup")?3:name.EndsWith("winx64zip")?2:1;
     }
-    internal static StableRelease? Find(JsonElement list,string source,Version current,StableRelease? best=null,bool majorOnly=false){
+    internal static StableRelease? Find(JsonElement list,string source,Version current,StableRelease? best=null,bool majorOnly=false,bool important=false){
         foreach(var r in list.EnumerateArray()){
             if(r.GetProperty("draft").GetBoolean()||r.GetProperty("prerelease").GetBoolean())continue;
             string tag=r.GetProperty("tag_name").GetString()??"";
+            bool marked=important&&source==Official&&r.TryGetProperty("body",out var note)&&note.ValueKind==JsonValueKind.String&&
+                (note.GetString()??"").Contains("<!-- cat-cursor:important -->",StringComparison.Ordinal);
             if(!ParseVersion(tag.StartsWith('v')||tag.StartsWith('V')?tag[1..]:tag,out var version)||
-                version<current||majorOnly&&version.Major<=current.Major||best!=null&&version<=best.Version)continue;
+                version<current||majorOnly&&(version==current||version.Major<=current.Major&&!marked)||best!=null&&version<=best.Version)continue;
             string? zip=null;int score=0;
             foreach(var a in r.GetProperty("assets").EnumerateArray()){
                 if(a.GetProperty("state").GetString()!="uploaded"||a.GetProperty("size").GetInt64()<=0)continue;
@@ -70,11 +72,11 @@ internal sealed record StableRelease(Version Version,string Tag,string Source,st
             }
             if(majorOnly&&zip==null)continue;
             var changes=!majorOnly&&r.TryGetProperty("body",out var body)&&body.ValueKind==JsonValueKind.String?Highlights(body.GetString()):[];
-            best=new(version,tag,source,zip,changes);
+            best=new(version,tag,source,zip,changes,marked&&version.Major==current.Major);
         }
         return best;
     }
-    internal static async Task<StableRelease?> Check(string source,CancellationToken cancel,HttpMessageHandler? handler=null,bool majorOnly=false){
+    internal static async Task<StableRelease?> Check(string source,CancellationToken cancel,HttpMessageHandler? handler=null,bool majorOnly=false,bool important=false){
         if(Repository(source)!=source)throw new ArgumentException("Check the GitHub repository.");
         using var http=new HttpClient(handler??new HttpClientHandler{AllowAutoRedirect=false,AutomaticDecompression=DecompressionMethods.GZip}){
             Timeout=TimeSpan.FromSeconds(12),MaxResponseContentBufferSize=8*1024*1024};
@@ -94,7 +96,7 @@ internal sealed record StableRelease(Version Version,string Tag,string Source,st
             using var response=await http.GetAsync($"https://api.github.com/repos/{source}/releases?per_page=100&page={page}",cancel).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
             using var doc=JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(cancel).ConfigureAwait(false));
-            best=Find(doc.RootElement,source,current,best,majorOnly);
+            best=Find(doc.RootElement,source,current,best,majorOnly,important);
             if(doc.RootElement.GetArrayLength()<100 || !response.Headers.TryGetValues("Link",out var links)||!links.Any(s=>s.Contains("rel=\"next\"")))return best;
         }
         throw new InvalidDataException("Too many releases to check at once.");
@@ -106,7 +108,7 @@ internal sealed class ReleasePage:CanvasPanel {
     static string PathName=>Path.Combine(AppContext.BaseDirectory,"Update source.txt");
     readonly TextBox repo=new(){BorderStyle=BorderStyle.None,PlaceholderText="owner/repository",AccessibleName="GitHub repository",MaxLength=180,TabIndex=0};
     readonly DeskButton check,download,notes,clear,bring;
-    readonly OptionRow automatic;
+    readonly OptionRow automatic,important;
     readonly ReleaseState prefs=new(AppContext.BaseDirectory);
     readonly CancellationTokenSource closing=new();
     StableRelease? found;
@@ -120,10 +122,17 @@ internal sealed class ReleasePage:CanvasPanel {
         void Toggle(){
             if(sample)return;
             try{
-                prefs.Enable(!prefs.Enabled);automatic!.Checked=prefs.Enabled;automatic.Invalidate();reload();
+                prefs.Enable(!prefs.Enabled);automatic!.Checked=prefs.Enabled;automatic.Invalidate();important!.Enabled=prefs.Enabled;reload();
                 if(found==null)Message(prefs.Enabled?"Automatic notifications are on.":"Automatic checks are off. You can still check manually.");
             }catch(Exception e)when(e is IOException or UnauthorizedAccessException){Message("Couldn’t save this choice. Check folder access.");}
         }
+        important=new OptionRow("Also notify me about important fixes","Only alerts the publisher marks as important.",()=>{
+            if(sample)return;
+            try{
+                prefs.SetImportant(!prefs.Important);
+                important!.Checked=prefs.Important;important.Invalidate();reload();
+            }catch(Exception e)when(e is IOException or UnauthorizedAccessException){Message("Couldn’t save the notification choice.");}
+        }){TabIndex=4,Checked=prefs.Important,Enabled=automatic.Checked};
         automatic.TabIndex=3;
         repo.TabIndex=4;
         check=new("Check now",()=>{if(!sample)_=Check();}){Primary=true,TabIndex=0};
@@ -144,7 +153,7 @@ internal sealed class ReleasePage:CanvasPanel {
             catch(UnauthorizedAccessException){Message("This folder is read-only.");}
         }){Quiet=true,TabIndex=5};
         bring=new("Import coat…",()=>{if(!sample)import();},"\ue8b5"){TabIndex=6};
-        Controls.AddRange([automatic,repo,check,clear,download,notes,bring]);
+        Controls.AddRange([automatic,important,repo,check,clear,download,notes,bring]);
         repo.Text=StableRelease.Official;
         if(!sample)try{if(File.Exists(PathName)&&new FileInfo(PathName).Length<512)repo.Text=StableRelease.Repository(File.ReadAllText(PathName))??StableRelease.Official;}
         catch(Exception e)when(e is IOException or UnauthorizedAccessException){}
@@ -241,14 +250,16 @@ internal sealed class ReleasePage:CanvasPanel {
         try{
             int x=U(31);
             boxBottom=Details(null,U(111))+U(12);
-            AutoScrollMinSize=new(0,boxBottom+U(350));
+            AutoScrollMinSize=new(0,boxBottom+U(395));
             int y=AutoScrollPosition.Y,w=ClientSize.Width;
             check.SetBounds(w-x-U(151),y+U(34),U(151),U(47));
             int row=y+boxBottom;
             download.SetBounds(x,row,U(174),U(45));
             bool hasUpdate=found?.Zip!=null&&found.Version>StableRelease.Current;
             notes.SetBounds(x+(hasUpdate?U(184):0),row,U(178),U(45));
-            automatic.SetBounds(x,row+U(87),w-2*x,U(69));
+            automatic.SetBounds(x,row+U(62),w-2*x,U(60));
+            important.SetBounds(x,row+U(122),w-2*x,U(60));
+            row+=U(34);
             repo.SetBounds(x+U(12),row+U(210),w-2*x-U(118),U(32));
             clear.SetBounds(w-x-U(86),row+U(198),U(86),U(45));
             bring.SetBounds(w-x-U(171),row+U(275),U(171),U(47));
@@ -263,7 +274,7 @@ internal sealed class ReleasePage:CanvasPanel {
         Desk.Text(g,"Installed   ·   "+BuildInfo.Edition,f,new(x,y+U(67),w-U(161),U(25)),T.Muted);
         Desk.Box(g,new(x,y+U(111),w,boxBottom-U(123)),T.Panel,U(12),T.Line);
         Details(g,y+U(111));
-        int row=y+boxBottom;
+        int row=y+boxBottom+U(34);
         Desk.Text(g,"GitHub repository for manual checks",b,new(x,row+U(168),w,U(25)),T.Ink);
         Desk.Box(g,new(x,row+U(199),w-U(96),U(42)),T.Panel,U(7),T.Line);
         using var pen=new Pen(T.Line);g.DrawLine(pen,x,row+U(261),x+w,row+U(261));
@@ -274,9 +285,9 @@ internal sealed class ReleasePage:CanvasPanel {
         var v=StableRelease.Current;
         if(patch)v=new(v.Major,v.Minor,v.Build+1);
         found=new(v,"v"+v,StableRelease.Official,StableRelease.Package(v),[
-            "The cat stays clear of Windows full-screen detection.",
-            "Hiding the cat while typing leaves the active window in place.",
-            "Check now includes fixes and feature updates."]);
+            "Try 12 pointer shapes on light and dark backgrounds.",
+            "Save favorite cats and set a rotation schedule.",
+            "Set a different coat, size or behavior per app."]);
         Message(Describe(found));ShowLinks();
         if(notes.Top<Details(null,U(111))+U(8)||download.Visible!=patch||patch&&download.Text!="Install fix")throw new Exception("Unexpected release action.");
     }

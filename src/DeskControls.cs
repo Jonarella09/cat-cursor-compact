@@ -21,11 +21,14 @@ internal static class Desk
         using var f=new Font("Segoe Fluent Icons",Math.Max(9,(int)(box.Width*.78)),FontStyle.Regular,GraphicsUnit.Pixel);
         Text(g,code,f,box,color,TextFormatFlags.HorizontalCenter);
     }
-    internal static unsafe Bitmap Cat(Coat coat){
+    internal static unsafe Bitmap Cat(Coat coat,bool seated=false){
         using var bank=new Atlas(coat);
         var bitmap=new Bitmap(180,180,PixelFormat.Format32bppPArgb);
         var data=bitmap.LockBits(new(0,0,180,180),ImageLockMode.WriteOnly,bitmap.PixelFormat);
-        try{bank.Expand(49*64+26*11+10,new Span<uint>((void*)data.Scan0,180*180),out _,out _);}
+        try{
+            var pixels=new Span<uint>((void*)data.Scan0,180*180);
+            if(seated)bank.Seated(8,pixels);else bank.Expand(49*64+26*11+10,pixels,out _,out _);
+        }
         finally{bitmap.UnlockBits(data);}
         return bitmap;
     }
@@ -35,7 +38,7 @@ internal class CanvasPanel:Panel{
 }
 
 internal sealed class DeskButton:Button{
-    public bool Selected,Primary,Tile,Quiet;
+    public bool Selected,Primary,Tile,Quiet,Segment;
     public string Glyph="",EndGlyph="";
     public Bitmap? Portrait;
     public int ColorChip=-1;
@@ -52,7 +55,7 @@ internal sealed class DeskButton:Button{
         var g=e.Graphics;g.Clear(Parent?.BackColor??T.Paper);g.SmoothingMode=SmoothingMode.AntiAlias;
         var bg=Primary&&!Enabled?T.Panel:Primary?T.Accent:Selected||hover&&Enabled?T.Soft:Quiet?Parent?.BackColor??T.Paper:T.Panel;
         var fg=!Enabled?T.Muted:Primary||T.Contrast&&(Selected||hover)?T.AccentInk:Selected?T.Accent:T.Ink;
-        Desk.Box(g,new(2,2,Width-5,Height-5),bg,u(Tile?11:8),Focused||Selected&&Tile?T.Accent:Tile||!Quiet&&!Primary?T.Line:null,Focused||Selected?u(2):1);
+        Desk.Box(g,new(2,2,Width-5,Height-5),bg,u(Tile?11:8),Focused||Selected&&(Tile||Segment)?T.Accent:Tile||!Quiet&&!Primary?T.Line:null,Focused||Selected?u(2):1);
         int x=u(14),end=Width-u(12);
         if(ColorChip>=0){
             int cy=Height/2;
@@ -71,7 +74,8 @@ internal sealed class DeskButton:Button{
         if(suffix!=""&&Width>=u(163)){
             Desk.Glyph(g,suffix,new(end-u(18),0,u(18),Height),fg);end-=u(20);
         }
-        using var font=Desk.Typeface(this,Tile?(Width<u(157)?12:14):15,Selected||Primary);
+        if(Segment){x=u(4);end=Width-u(4);}
+        using var font=Desk.Typeface(this,Segment?14:Tile?(Width<u(157)?12:14):15,Selected||Primary);
         Desk.Text(g,Text,font,new(x,0,end-x,Height),fg,Glyph==""&&!Tile&&Portrait==null?TextFormatFlags.HorizontalCenter:0);
         if(Focused&&Primary)ControlPaint.DrawFocusRectangle(g,new(u(6),u(6),Width-u(12),Height-u(12)),fg,bg);
     }
@@ -79,7 +83,16 @@ internal sealed class DeskButton:Button{
 }
 internal sealed class OptionRow:CheckBox
 {
-    readonly string detail;
+    string detail;
+    bool over;
+    internal bool Standalone;
+    internal bool StartGroup,EndGroup;
+    internal void Explain(string text){
+        if(detail==text)return;
+        AccessibleDescription=detail=text;Invalidate();
+    }
+    protected override void OnMouseEnter(EventArgs e){base.OnMouseEnter(e);over=true;Invalidate();}
+    protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);over=false;Invalidate();}
     internal OptionRow(string label,string note,Action? click=null){
         Text=label;detail=note;AccessibleName=label;AccessibleDescription=note;AutoCheck=click==null;TabStop=true;
         Cursor=Cursors.Hand;if(click!=null)Click+=(_,_)=>click();
@@ -88,22 +101,29 @@ internal sealed class OptionRow:CheckBox
     protected override void OnPaint(PaintEventArgs e){
         int u(double n)=>this.U(n);
         var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
-        g.Clear(T.Panel);
+        var bg=Enabled&&over?T.Soft:T.Panel;
+        var ink=Enabled&&over&&T.Contrast?T.AccentInk:T.Ink;
+        var muted=Enabled&&over&&T.Contrast?T.AccentInk:T.Muted;
+        if(Standalone||StartGroup||EndGroup){
+            g.Clear(Parent?.BackColor??T.Paper);
+            int up=Standalone||StartGroup?0:u(11),down=Standalone||EndGroup?0:u(11);
+            Desk.Box(g,new(0,-up,Width-1,Height+up+down-1),bg,u(10));
+        }else g.Clear(bg);
         using var f=Desk.Typeface(this,15,true);using var s=Desk.Typeface(this,13);
-        Desk.Text(g,Text,f,new(u(14),Height/2-u(21),Width-u(85),u(22)),Enabled?T.Ink:T.Muted);
-        Desk.Text(g,detail,s,new(u(14),Height/2+u(1),Width-u(72),u(20)),T.Muted);
+        Desk.Text(g,Text,f,new(u(14),Height/2-u(21),Width-u(72),u(22)),Enabled?ink:muted);
+        Desk.Text(g,detail,s,new(u(14),Height/2+u(1),Width-u(72),u(20)),muted);
         var b=new Rectangle(Width-u(54),Height/2-u(11),u(40),u(22));
         Desk.Box(g,b,Enabled?(Checked?T.Accent:T.Muted):T.Line,u(11));
         using var thumb=new SolidBrush(Enabled&&Checked?T.AccentInk:T.Panel);
         g.FillEllipse(thumb,b.Left+u(Checked?21:3),b.Top+u(3),u(16),u(16));
-        using var p=new Pen(T.Line);g.DrawLine(p,u(14),Height-1,Width-u(14),Height-1);
+        if(!Standalone&&!EndGroup){using var p=new Pen(T.Line);g.DrawLine(p,u(14),Height-1,Width-u(14),Height-1);}
         if(Focused){using var edge=new Pen(T.Accent,u(2));g.DrawRectangle(edge,2,2,Width-5,Height-5);}
     }
 }
 
 internal static class TrayStyle
 {
-    internal static void Apply(ContextMenuStrip root,ToolStripItem home,ToolStripItem pause,ToolStripItem skin,ToolStripItem edit,ToolStripItem tricks,ToolStripItem rate,ToolStripItem motion,ToolStripItem apps,ToolStripItem mode,ToolStripItem sizing,ToolStripItem releases,List<Image> glyphs){
+    internal static void Apply(ContextMenuStrip root,ToolStripItem home,ToolStripItem pause,ToolStripItem skin,ToolStripItem edit,ToolStripItem tricks,ToolStripItem rate,ToolStripItem motion,ToolStripItem apps,ToolStripItem mode,ToolStripItem sizing,ToolStripItem releases,List<Image> glyphs,params (ToolStripItem Item,string Icon)[] extra){
         foreach(var im in glyphs)im.Dispose();glyphs.Clear();
         root.ImageScalingSize=new Size(20,20);
         void Mark(ToolStripItem item,string code){
@@ -115,16 +135,19 @@ internal static class TrayStyle
             g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
             g.DrawString(code,f,color,new Rectangle(0,0,32,32),format);item.Image=img;glyphs.Add(img);
         }
-        home.Image=Coats.Head(Preferences.Load().ActiveCoat);glyphs.Add(home.Image);
+        using var identity=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        home.Image=identity?.ToBitmap()??Coats.Head(Coat.Black);glyphs.Add(home.Image);
         Mark(sizing,"\ue740");Mark(releases,"\ue895");
         Mark(pause,pause.Text=="Pause"?"\ue769":"\ue768");Mark(edit,"\ue790");Mark(skin,"\ue8d4");
         Mark(motion,"\ue916");Mark(tricks,"\ue734");Mark(apps,"\ue71d");Mark(rate,"\ue7f4");Mark(mode,"\ue793");
+        foreach(var (item,code) in extra)Mark(item,code);
         foreach(ToolStripItem i in root.Items){
             if(i is ToolStripSeparator)continue;
-            i.Padding=new Padding(3,5,7,5);
+            int py=Screen.FromPoint(Cursor.Position).WorkingArea.Height<650?4:7;
+            i.Padding=new Padding(5,py,10,py);
             if(i is ToolStripMenuItem x&&x.HasDropDownItems){
                 x.DropDown.ImageScalingSize=new(20,20);
-                foreach(ToolStripItem a in x.DropDownItems)if(a is not ToolStripSeparator)a.Padding=new Padding(2,3,6,3);
+                foreach(ToolStripItem a in x.DropDownItems)if(a is not ToolStripSeparator)a.Padding=new Padding(4,5,8,5);
             }
         }
     }

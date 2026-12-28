@@ -34,6 +34,7 @@ internal sealed partial class Renderer
         DropCarryBank();doze?.Dispose();doze=null;
         reachFile?.Dispose();reachFile=null;
         Bank.Dispose();Bank=replacement;
+        MotionReadAhead.Switching(Bank);
         Skin=coat;previousPixels=0;
     }
 
@@ -101,7 +102,10 @@ internal sealed partial class Renderer
             Opacity=0;lay=0;NextWakeSeconds=0;
             return FrameKey<0?heading:FrameKey;
         }
-        if(IdleSeconds<.4){NextWakeSeconds=.4-IdleSeconds;return heading;}
+        if(IdleSeconds<.4){
+            if(IdleSeconds>=.07&&!LegacyIdle&&!Bank.Fine.StoredBreathing(Heading32))DrawWorker.PrimeIdle(Heading32,Bank.Source);
+            NextWakeSeconds=.4-IdleSeconds;return heading;
+        }
         int first=Atlas.Idle+Heading32*312;
         if(t<4||menu){
             if(LegacyIdle)return ExtraKey(TimedPose(t,8,32));
@@ -126,6 +130,11 @@ internal sealed partial class Renderer
         int key=first+240+TimedPose(t-6.1,20,72);
         double fade=IdleSeconds-19.4-extra;
         if(FadeAfterNap&&fade>=0){
+            if(!Bank.Fine.StoresLand&&fade>=.58&&fade<.87){
+                // At 20 Hz the last visible logical sleep index precedes the fade boundary.
+                int logical=(int)Floor((t-6.1+.9-fade-1d/Max(1,MotionHz))*20+1e-7);
+                NextPose.Fade(Heading32*312+240+((logical%72+72)%72),Bank.Source);
+            }
             Opacity=(byte)Round(255*(1-Ease(0,.9,fade)));
             TimedPose(fade,40,36);
         }

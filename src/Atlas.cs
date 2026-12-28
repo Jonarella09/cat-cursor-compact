@@ -1,4 +1,5 @@
 using Microsoft.Win32.SafeHandles;
+using System.Numerics;
 using System.Runtime.InteropServices;
 
 // CAT2: one exact palette for the entire atlas. A 16-bit word either selects a
@@ -18,6 +19,7 @@ internal sealed class Atlas : IDisposable
     internal int Misses=>motion.Misses+idle.Misses+stops.Misses+shifts.Misses+rest.Misses+actions.Misses+purr.Misses+spin.Misses+book.Misses+(purr2?.Misses??0);
     internal Rectangle Bounds {get;set;}
 
+    internal void PrepareFade()=>rest.PrepareStored();
     public Atlas(bool orange=false):this(orange?Coat.OrangeTabby:Coat.Black){}
     internal readonly CoatSource Source;
     internal readonly Pattern? Draft;
@@ -27,7 +29,8 @@ internal sealed class Atlas : IDisposable
         CoatSource coat=new(requested);
         if(Draft is {BuiltIn:true} basic){
             var original=Pattern.Default(basic.Base);
-            coat=new(basic.Base,basic.Ink.AsSpan().SequenceEqual(original.Ink)?null:basic);
+            coat=new(basic.Base,basic.Ink.AsSpan().SequenceEqual(original.Ink)?null:basic,
+                design!=null||basic.Marks.Length!=0);
         }
         Source=coat;
         bool orange=Coats.Tabby(coat.Id);
@@ -43,7 +46,7 @@ internal sealed class Atlas : IDisposable
             if(orange)purr2=new("OrangePurr2",640,4,coat);
             spin=new(prefix+"Spin",1792,4,coat);
             book=new(prefix+"Read",coat);
-            Face=new Gaze(orange,coat);Fine=new FineBank(coat);
+            Face=new Gaze(orange,coat);Fine=new FineBank(coat,orange?motion.Anchor:null);
             if(Coats.Patterned(requested)&&(design!=null||Draft is not {BuiltIn:true,Marks.Length:0}))
                 Fur=new FurSurface(requested,Draft,design!=null);
         }catch{Dispose();throw;}
@@ -89,16 +92,16 @@ internal sealed class Atlas : IDisposable
         Bounds=source.Bounds;
     }
     public void Dispose(){
-        motion?.Dispose();idle?.Dispose();stops?.Dispose();shifts?.Dispose();
-        rest?.Dispose();actions?.Dispose();purr?.Dispose();purr2?.Dispose();spin?.Dispose();book?.Dispose();Fine?.Dispose();Face?.Dispose();Fur?.Dispose();
+        Fine?.Dispose();motion?.Dispose();idle?.Dispose();stops?.Dispose();shifts?.Dispose();
+        rest?.Dispose();actions?.Dispose();purr?.Dispose();purr2?.Dispose();spin?.Dispose();book?.Dispose();Face?.Dispose();Fur?.Dispose();
     }
 }
 
-internal sealed class PoseFile : IDisposable
+internal sealed class StoredPose : IDisposable
 {
     readonly int Capacity;
-    readonly SafeFileHandle file;
-    readonly int[] offsets;
+    readonly Packed.Info file;
+    readonly bool borrowed;
     readonly int[] keys;
     readonly byte[] hot;
     readonly uint[] palette;
@@ -106,11 +109,27 @@ internal sealed class PoseFile : IDisposable
     public int Misses, Hits;
     internal Rectangle Bounds {get; private set;}
 
-    public PoseFile(string name,int count,int slots,CoatSource coat)
+    // Atlas keeps the Orange motion bank alive until Fine is disposed.
+    // CAT2 uses one record per block, so Packed.Info.Record never mutates
+    // its multi-record cache here. Each reader keeps its own pose slots.
+    internal StoredPose(StoredPose anchor,int slots)
     {
-        offsets=new int[count+1];
+        if(anchor.file.step!=1||anchor.file.count!=Atlas.Extra)
+            throw new InvalidDataException("Unexpected motion anchor");
+        borrowed=true;
+        file=anchor.file;
+        palette=anchor.palette;
+        Capacity=anchor.Capacity;
         keys=new int[slots];
-        file=File.OpenHandle(Path.Combine(AppContext.BaseDirectory,name+".frames"),FileMode.Open,FileAccess.Read,FileShare.Read,FileOptions.RandomAccess);
+        Array.Fill(keys,-1);
+        hot=new byte[slots*Capacity];
+    }
+
+    public StoredPose(string name,int count,int slots,CoatSource coat)
+    {
+        
+        keys=new int[slots];
+        file=Packed.OpenHandle(Path.Combine(AppContext.BaseDirectory,name+".frames"),FileMode.Open,FileAccess.Read,FileShare.Read,FileOptions.RandomAccess);
         try {
             Span<byte> header=stackalloc byte[16];
             Read(0,header);
@@ -119,13 +138,13 @@ internal sealed class PoseFile : IDisposable
             int colors=BitConverter.ToInt32(header[12..]);
             if(colors is <128 or >32768)throw new InvalidDataException("Invalid color table.");
             palette=new uint[colors];
-            Read(16,MemoryMarshal.AsBytes(offsets.AsSpan()));
-            Read(16+4*offsets.Length,MemoryMarshal.AsBytes(palette.AsSpan()));
+            if(file.count!=count)throw new InvalidDataException("Record count");
+            Read(16+4*(file.count+1),MemoryMarshal.AsBytes(palette.AsSpan()));
             Coats.Recolor(palette,coat);
-            if(offsets[0]!=16+4*(offsets.Length+colors)||offsets[^1]!=RandomAccess.GetLength(file))
+            if(file.prefix!=16+4*((file.count+1)+colors))
                 throw new InvalidDataException("Incomplete frame data.");
             for(int i=0;i<count;++i){
-                int length=offsets[i+1]-offsets[i];
+                int length=file.Size(i);
                 if(length is <10 or >12288||(length&1)!=0)throw new InvalidDataException("Invalid frame length.");
                 Capacity=Math.Max(Capacity,length);
             }
@@ -137,7 +156,7 @@ internal sealed class PoseFile : IDisposable
     void Read(int at,Span<byte> dst)
     {
         while(!dst.IsEmpty){
-            int n=RandomAccess.Read(file,dst,at);
+            int n=Packed.Read(file,dst,at);
             if(n<=0)throw new EndOfStreamException();
             dst=dst[n..];at+=n;
         }
@@ -146,14 +165,14 @@ internal sealed class PoseFile : IDisposable
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
     public void Expand(int key,Span<uint> dst,out int x,out int y)
     {
-        if((uint)key>=offsets.Length-1)throw new InvalidDataException();
+        if((uint)key>=(file.count+1)-1)throw new InvalidDataException();
         int slot=Array.IndexOf(keys,key);
-        int length=offsets[key+1]-offsets[key];
+        int length=file.Size(key);
         if(slot<0){
             Misses++;
             slot=next;if(++next==keys.Length)next=0;
             keys[slot]=-1;
-            Read(offsets[key],hot.AsSpan(Capacity*slot,length));
+            file.Record(key,hot.AsSpan(Capacity*slot,length));
             keys[slot]=key;
         } else Hits++;
         ReadOnlySpan<byte> src=hot.AsSpan(Capacity*slot,length);
@@ -166,16 +185,73 @@ internal sealed class PoseFile : IDisposable
         int p=0;
         var lut=palette;
         foreach(int code in MemoryMarshal.Cast<byte,ushort>(src[8..])){
-            if(code<0x8000){
-                dst[p++]=lut[code];
-            }else{
-                int count=(code&255)+2;
-                dst.Slice(p,count).Fill(lut[(code>>8)&127]);
-                p+=count;
-            }
+            // The high bit selects one literal or a run of 2..257 pixels.
+            // Combining the fields avoids an unpredictable branch per token.
+            int mask=-(code>>15);
+            int index=(code&~mask)|((code>>8)&mask&127);
+            int count=1+(((code&255)+1)&mask);
+            uint color=lut[index];
+            // CAT2 covers the entire image in order. Later tokens overwrite
+            // padding on short runs. Only use a full vector when it fits.
+            if(count<=Vector<uint>.Count&&p<=dst.Length-Vector<uint>.Count)
+                new Vector<uint>(color).StoreUnsafe(ref dst[p]);
+            else
+                dst.Slice(p,count).Fill(color);
+            p+=count;
         }
         if(p!=dst.Length)throw new InvalidDataException("Incomplete image.");
     }
-    public void Dispose()=>file.Dispose();
+    public void Dispose(){if(!borrowed)file.Dispose();}
 }
 
+internal sealed class PoseFile:IDisposable {
+    readonly StoredPose? stored,scroll;
+    StoredPose? gesture;
+    bool checkedGesture;
+    readonly string? gestureName;
+    readonly int gestureSlots;
+    internal StoredPose? Anchor=>stored;
+    readonly int bank,offset,count;
+    readonly CoatSource coat;
+    int misses,hits;
+    internal int Misses=>stored?.Misses??(misses+(gesture?.Misses??0));
+    internal int Hits=>stored?.Hits??(hits+(gesture?.Hits??0));
+    internal Rectangle Bounds {get;private set;}
+    public PoseFile(string name,int count,int slots,CoatSource coat){
+        this.coat=coat;this.count=count;
+        if(((name=="Orange"||name=="Cat")&&File.Exists(Path.Combine(AppContext.BaseDirectory,name+".frames")))||((name is "Carry" or "Shift" or "Doze" or "OrangeCarry" or "OrangeShift" or "OrangeDoze")&&File.Exists(Path.Combine(AppContext.BaseDirectory,name+".frames")))){stored=new StoredPose(name,count,slots,coat);return;}
+        string kind=name.StartsWith("Orange",StringComparison.Ordinal)?name[6..]:name;
+        offset=kind=="Purr2"?640:0;
+        if(name is "OrangeAction" or "OrangePurr" or "OrangePurr2" or "OrangeSpin"){
+            gestureName=name;gestureSlots=slots;
+        }
+        if(kind=="Extra"&&File.Exists(Path.Combine(AppContext.BaseDirectory,name+".frames")))scroll=new StoredPose(name,count,slots,coat);
+        bank=kind switch{"" or "Cat"=>15,"Extra"=>5,"Brake"=>6,"Shift"=>7,"Action"=>9,"Purr" or "Purr2"=>10,"Spin"=>11,"Carry"=>13,"Doze"=>14,_=>throw new InvalidDataException(name)};
+    }
+    public void Expand(int key,Span<uint> dst,out int x,out int y){
+        if(scroll!=null&&key%128>=96){scroll.Expand(key,dst,out x,out y);Bounds=scroll.Bounds;return;}
+        if(stored!=null){stored.Expand(key,dst,out x,out y);Bounds=stored.Bounds;return;}
+        if((uint)key>=count)throw new ArgumentOutOfRangeException(nameof(key));
+        // All phases and all headings share one lossless bank. Never wait
+        // for speculative rendering at the boundary of an opening clip.
+        if(gestureName!=null){
+            try{
+                if(!checkedGesture){
+                    if(File.Exists(Path.Combine(AppContext.BaseDirectory,gestureName+".frames")))
+                        gesture=new StoredPose(gestureName,count,gestureSlots,coat);
+                    checkedGesture=true;
+                }
+                if(gesture!=null){
+                    gesture.Expand(key,dst,out x,out y);Bounds=gesture.Bounds;return;
+                }
+            }catch(Exception e)when(IdleFile.Unavailable(e)){
+                System.Diagnostics.Trace.WriteLine(e);
+                gesture?.Dispose();gesture=null;checkedGesture=true;
+            }
+        }
+        int before=DrawWorker.Hits;
+        DrawWorker.Get(bank,offset+key,coat,dst,out x,out y,out var box);Bounds=box;
+        if(DrawWorker.Hits!=before)hits++;else misses++;
+    }
+    public void Dispose(){stored?.Dispose();scroll?.Dispose();gesture?.Dispose();}
+}

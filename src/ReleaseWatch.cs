@@ -8,24 +8,27 @@ internal static class ReleaseProbe {
     internal static int Run(){
         try{
             using var stop=new CancellationTokenSource(TimeSpan.FromSeconds(35));
-            var result=StableRelease.Check(StableRelease.Official,stop.Token,majorOnly:true).GetAwaiter().GetResult();
+            var result=StableRelease.Check(StableRelease.Official,stop.Token,majorOnly:true,important:new ReleaseState(AppContext.BaseDirectory).Important).GetAwaiter().GetResult();
             Console.WriteLine(Encode(result));return 0;
         }catch(Exception e)when(e is not OutOfMemoryException){
             Console.Error.WriteLine("Release check unavailable. "+e.GetType().Name);return 1;
         }
     }
-    internal static string Encode(StableRelease? next)=>next?.Zip==null?Empty:next.Tag+"|"+next.Zip;
+    internal static string Encode(StableRelease? next)=>next?.Zip==null?Empty:next.Tag+"|"+next.Zip+(next.Important?"|important":"");
     internal static StableRelease? Decode(string line){
         if(line==Empty)return null;
         var fields=line.Split('|');
-        if(fields.Length!=2)throw new InvalidDataException();
+        bool important=fields.Length==3&&fields[2]=="important";
+        if(!important&&fields.Length!=2)throw new InvalidDataException();
         string tag=fields[0],file=fields[1];
         string version=tag.StartsWith('v')||tag.StartsWith('V')?tag[1..]:tag;
-        if(!StableRelease.ParseVersion(version,out var number)||number.Major<=StableRelease.Current.Major||
+        if(!StableRelease.ParseVersion(version,out var number)||number<=StableRelease.Current||(!important&&number.Major<=StableRelease.Current.Major)||
            file.Length>180||!file.StartsWith("Cat",StringComparison.OrdinalIgnoreCase)||
            !file.EndsWith(".zip",StringComparison.OrdinalIgnoreCase)||
            file.Any(c=>!(char.IsAsciiLetterOrDigit(c)||c is ' ' or '_' or '.' or '-')))throw new InvalidDataException();
-        return new(number,tag,StableRelease.Official,file);
+        var result=new StableRelease(number,tag,StableRelease.Official,file,Important:important);
+        if(important&&(number.Major!=StableRelease.Current.Major||!DirectUpdate.Supports(result)))throw new InvalidDataException();
+        return result;
     }
     internal static async Task<StableRelease?> Fetch(CancellationToken token){
         using var process=new Process{StartInfo=new ProcessStartInfo(Environment.ProcessPath!){
@@ -49,6 +52,22 @@ internal static class ReleaseProbe {
 internal sealed class ReleaseState(string folder){
     readonly string off=Path.Combine(folder,"Automatic updates.off");
     readonly string last=Path.Combine(folder,"Last major alert.txt");
+    readonly string fixes=Path.Combine(folder,"Important alerts.on");
+    readonly string fixSeen=Path.Combine(folder,"Last important alert.txt");
+    internal bool Important=>File.Exists(fixes);
+    internal void SetImportant(bool enabled){
+        if(enabled)File.WriteAllText(fixes,"1");else File.Delete(fixes);
+    }
+    internal bool Unseen(StableRelease release){
+        if(!release.Important)return IsNew(release.Version.Major);
+        if(!Important)return false;
+        try{return !File.Exists(fixSeen)||new FileInfo(fixSeen).Length>60||!Version.TryParse(File.ReadAllText(fixSeen),out var v)||v<release.Version;}
+        catch(Exception e)when(e is IOException or UnauthorizedAccessException){return false;}
+    }
+    internal void MarkSeen(StableRelease release){
+        if(!release.Important)Mark(release.Version.Major);
+        else try{File.WriteAllText(fixSeen,release.Version.ToString());}catch(Exception e)when(e is IOException or UnauthorizedAccessException){}
+    }
     int session;
     internal bool Enabled=>!File.Exists(off);
     internal void Enable(bool enabled){
@@ -95,6 +114,7 @@ internal sealed class ReleaseWatch:IDisposable {
     internal void Start()=>ReloadPreference();
     internal void ReloadPreference(){
         if(closed)return;
+        if(!prefs.Important&&available?.Important==true){available=balloon=null;item.Visible=false;}
         if(!prefs.Enabled){
             schedule.Stop();session?.Cancel();session?.Dispose();session=null;
             available=balloon=null;item.Visible=false;
@@ -125,14 +145,14 @@ internal sealed class ReleaseWatch:IDisposable {
     }
     internal void Accept(StableRelease? release){
         if(closed||session==null||!prefs.Enabled)return;
-        if(release?.Zip==null||release.Source!=StableRelease.Official||release.Version.Major<=StableRelease.Current.Major){
+        if(release?.Zip==null||release.Source!=StableRelease.Official||release.Version<=StableRelease.Current||release.Version.Major==StableRelease.Current.Major&&(!release.Important||!prefs.Important)){
             available=balloon=null;item.Visible=false;return;
         }
         available=release;
         item.Text=DirectUpdate.Supports(release)?$"Update to {release.Tag}…":$"Download {release.Tag} ZIP";item.Visible=true;
-        if(canNotify()&&prefs.IsNew(release.Version.Major)){
+        if(canNotify()&&prefs.Unseen(release)){
             balloon=release;
-            notify(release.Tag);prefs.Mark(release.Version.Major);
+            notify(release.Tag);prefs.MarkSeen(release);
         }
     }
     async void Poll(object? sender,EventArgs args){

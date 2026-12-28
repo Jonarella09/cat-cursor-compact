@@ -43,6 +43,7 @@ internal static class StudioTest
             studio.Size=studio.MinimumSize;
             Capture("StudioCompact");
             studio.ClientSize=normal;CatTheme.Refresh();
+            studio.CheckStudioTools(folder,()=>Capture("StudioLayers"));
             studio.TestEditor();
             studio.TestStroke();
             Assert(studio.Design.Marks.Length>0,"Stroke missed");
@@ -172,6 +173,84 @@ internal sealed partial class CoatStudio
         History(true);Check(design.Marks.Length==3,"Redo grouped fill");
         History(false);Check(!changed,"Fill left dirty");
         redo.Clear();UpdateDesign();Look(33.75,22);SetPaint(0xd46b3b);
+    }
+    internal void CheckStudioTools(string folder,Action capture){
+        static void Check(bool ok,string label){if(!ok)throw new InvalidOperationException("Studio • "+label);}
+        void Key(Keys keys){Message msg=default;Check(ProcessCmdKey(ref msg,keys),"Key "+keys);}
+        using(var test=new Bitmap(36,36)){
+            Check(PhotoSample.Extract(test,new(0,0,36,36)).Length==0,"transparent palette");
+            using(var g=Graphics.FromImage(test)){
+                g.FillRectangle(Brushes.White,0,0,18,36);
+                g.FillRectangle(Brushes.Black,18,0,12,36);
+                g.FillRectangle(Brushes.Orange,30,0,6,36);
+            }
+            var colors=PhotoSample.Extract(test,new(0,0,36,36));
+            Check(colors.SequenceEqual(new[]{0xffffff,0,0xffa500}),"photo colors");
+            Check(PhotoSample.Extract(test,new(-1,-2,38,40)).SequenceEqual(colors),"clipped photo box");
+            Check(PhotoSample.Extract(test,new(38,0,1,1)).Length==0,"offscreen photo box");
+        }
+        var start=Snapshot();
+        string file=Path.Combine(folder,"studio-draft-"+Guid.NewGuid().ToString("N")+".json");
+        recoveryFile=file;
+        try{
+            var dab=new Spot(0,0,0,0,2,0xabcdef);
+            Check(!SpaceDabs(dab,dab with{X=5})&&SpaceDabs(dab,dab with{X=6}),"dotted spacing");
+            SetTip(2);TestStroke();Check(design.Marks.Length==1,"single dab");History(false);SetTip(0);
+            SelectRegion(5);Stamp(0,0xabcdef);
+            Check(cut==2&&design.Marks.All(m=>m.Part is 1 or 2),"region stamps");
+            SelectRegion(0);SwitchLayer(true);Stamp(1,0x123456);
+            int total=design.Marks.Length;
+            Check(cut==2&&total==6&&ActiveMarks().All(s=>s.Part==5),"tail rings");
+            SelectRegion(4);FillParts("Head",6);
+            Check(design.Marks.Length==total,"locked out fill");
+            capture();
+            SelectRegion(3);Check(!clear.Enabled,"empty region can be cleared");
+            SelectRegion(4);Check(clear.Enabled&&clear.Text=="Clear region","scoped clear button");
+            FlushRecovery();
+            var read=ReadRecovery(file);
+            Check(read!=null&&read.Upper&&read.Cut==2&&Same(design,read.Coat),"recovery roundtrip");
+            ClearLayer();Check(cut==2&&design.Marks.Length==2,"clear layer");
+            History(false);Check(upper&&design.Marks.Length==total,"undo layer");
+            SelectRegion(0);SwitchLayer(false);Stamp(2,0x558833);
+            Check(cut==4&&design.Marks[2].Part==7&&design.Marks[4].Part==5,"insert below top");
+            SwapLayers();Check(upper&&design.Marks[0].Part==5,"swap layers");
+            MergeLayers();Check(!upper&&cut==8,"merge");
+            History(false);Check(upper&&cut==4,"undo merge");
+            History(true);Check(!upper&&cut==8,"redo merge");
+            Stamp(3,0x445566);Stamp(4,0x778899);Check(design.Valid,"invalid stamp");
+            File.WriteAllText(file,"");Check(ReadRecovery(file)==null,"empty draft");
+            File.WriteAllBytes(file,JsonSerializer.SerializeToUtf8Bytes(new{Coat=design,Cut=cut}));
+            Check(ReadRecovery(file)==null,"missing layer metadata");
+            File.WriteAllText(file,"{");Check(ReadRecovery(file)==null,"partial draft");
+            preserveDraft=true;ClearRecovery();
+            Check(File.ReadAllText(file)=="{","unreadable draft cleared");
+            FlushRecovery();
+            string CopyOf(string original)=>Directory.GetFiles(folder,Path.GetFileNameWithoutExtension(original)+" *.json").Single();
+            Check(File.ReadAllText(CopyOf(file))=="{"&&ReadRecovery(file)?.Cut==cut,"preserve damaged draft");
+            string drawing=Path.Combine(folder,"studio-coat-"+Guid.NewGuid().ToString("N")+".json");
+            var other=Pattern.Default(Coat.Tora);
+            other.Save(drawing);
+            Check(!SaveDesign(drawing,()=>false)&&Same(other,ReadCustom(drawing)!),"decline replacement");
+            Check(SaveDesign(drawing,()=>true)&&Same(design,ReadCustom(drawing)!)&&Same(other,ReadCustom(CopyOf(drawing))!),"protect prior coat");
+            Check(SaveDesign(drawing,()=>false),"unchanged design prompted");
+            File.WriteAllText(drawing,"{");
+            Check(!SaveDesign(drawing,()=>false)&&File.ReadAllText(drawing)=="{","damaged coat overwritten");
+            File.WriteAllBytes(file,JsonSerializer.SerializeToUtf8Bytes(new Sheet(design,-1,true)));
+            Check(ReadRecovery(file)==null,"bad layer index");
+            File.WriteAllBytes(file,new byte[1048577]);Check(ReadRecovery(file)==null,"size limit");
+            ClearRecovery();Check(!File.Exists(file),"draft removal");
+            Key(Keys.W);Check(walkClock.Enabled&&!spatial&&pose==1,"start walk");
+            Key(Keys.OemPeriod);Check(walkFrame==10&&!walkClock.Enabled,"pause and step");
+            for(int i=0;i<27;i++)AdvanceWalk(1);
+            Check(walkFrame==9,"loop frames");
+            Key(Keys.Oemcomma);Check(walkFrame==8,"step backward");
+            Key(Keys.W);Key(Keys.Control|Keys.Right);
+            Check(!walkClock.Enabled&&cursor.HasValue,"keyboard painting pauses walk");cursor=null;
+        }finally{
+            preserveDraft=false;ClearRecovery();recoveryFile=null;
+            undo.Clear();redo.Clear();SelectRegion(0);Pose(0);SwitchView(true);Restore(start);
+        }
+        Console.WriteLine("Studio layers, regions, stamps, offline palette, walk frames, recovery and invalid drafts passed.");
     }
     internal void TestEditor(){
         void Check(bool ok,string msg){if(!ok)throw new InvalidOperationException(msg);}

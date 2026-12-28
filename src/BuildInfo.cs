@@ -3,11 +3,11 @@ internal static class BuildInfo
 {
     static readonly string Version = (typeof(BuildInfo).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
         ?? typeof(BuildInfo).Assembly.GetName().Version!.ToString(3)).Split('+')[0].Replace("-rc."," RC",StringComparison.Ordinal);
-    internal static readonly string Edition="Compact "+Version+" · Direct";
+    internal static readonly string Edition="Compact "+Version;
     internal static readonly string Product="Cat Cursor "+Edition;
     internal static readonly string StudioTitle="Coat Studio   /   "+Product;
     internal static readonly string RulesTitle="App rules   /   "+Product;
-    internal static string Tray(bool paused,bool hidden)=>Product+(paused?" (paused)":hidden?" (hidden by app rule)":"");
+    internal static string Tray(bool paused,bool hidden)=>Product+(paused?" (paused)":hidden?" (app rule)":"");
     internal static void Header(ContextMenuStrip menu)
     {
         var title=new ToolStripLabel(Product){AccessibleName=Product,Alignment=ToolStripItemAlignment.Left,

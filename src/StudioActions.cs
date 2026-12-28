@@ -19,7 +19,7 @@ internal sealed partial class CoatStudio
         Guide();
     }
     void Guide(){
-        status.Text=tool==2?"Click a color on the cat to load the brush.":
+        status.Text=region!=0&&tool!=2?"Paint only "+RegionNames[region].ToLowerInvariant()+". Press R to change regions.":tool==2?"Click a color on the cat to load the brush.":
             zoom>100?"Middle-drag to pan. Press 0 to fit. Scroll to rotate.":
             "Drag to "+(tool==1?"erase":"paint")+(spatial?". Right-drag to orbit. Ctrl + scroll to zoom.":". Scroll to turn. Press V for the 3D model.");
 
@@ -31,7 +31,7 @@ internal sealed partial class CoatStudio
         stage.Invalidate();
     }
     void Pose(int n){
-        seated=false;pose=n;pan=default;
+        StopWalk();walkFrame=9;seated=false;pose=n;pan=default;
         for(int i=0;i<3;i++)Mark(poses[i],n==i);
         RefreshCat();
     }
@@ -44,7 +44,7 @@ internal sealed partial class CoatStudio
         ShowMenu(control,menu);
     }
     void ShowMenu(Control control,ContextMenuStrip menu){
-        CatTheme.Menu(menu);
+        StopWalk();CatTheme.Menu(menu);
         menu.Closed+=(_,_)=>{if(!IsDisposed&&IsHandleCreated)BeginInvoke(menu.Dispose);};
         menu.Show(control,0,control.Height);
     }
@@ -72,7 +72,7 @@ internal sealed partial class CoatStudio
         return menu;
     }
     ContextMenuStrip NewChoices()=>new(){Font=Font,ShowImageMargin=false,ShowCheckMargin=true};
-    void ChooseTemplate()=>ShowMenu(select,TemplateChoices(File.Exists(Pattern.Location)?Pattern.Load():null));
+    void ChooseTemplate()=>ShowMenu(select,TemplateChoices(ReadCustom(Pattern.Location)));
     ContextMenuStrip TemplateChoices(Pattern? custom){
         var menu=NewChoices();
         bool mine=custom!=null&&Same(design,custom);
@@ -101,6 +101,7 @@ internal sealed partial class CoatStudio
     }
     void Change(int index)=>ChangeUsing(index,CatColors.Choose);
     void ChangeUsing(int index,Func<IWin32Window,int,string,Action<int>?,int?> pick){
+        StopWalk();
         Pattern Swapped(int c){
             var inks=(int[])design.Ink.Clone();inks[index]=c;
             if(index==0&&Plain(design))inks[1]=c;
@@ -124,15 +125,17 @@ internal sealed partial class CoatStudio
             var recent=undo.Take(63).Reverse().ToArray();undo.Clear();
             foreach(var state in recent)undo.Push(state);
         }
-        undo.Push(design);redo.Clear();
+        undo.Push(Snapshot());redo.Clear();
     }
     void Edit(Pattern p){
         if(Same(p,design))return;
-        Remember();design=p;UpdateDesign();
+        Remember();
+        if(!ReferenceEquals(design.Marks,p.Marks)){cut=p.Marks.Length;upper=false;}
+        design=p;UpdateDesign();
     }
     internal void History(bool forward){
         var from=forward?redo:undo;if(from.Count==0)return;
-        (forward?undo:redo).Push(design);design=from.Pop();UpdateDesign();
+        (forward?undo:redo).Push(Snapshot());Restore(from.Pop());
         Guide();
     }
     void UpdateDesign(bool strokesOnly=false){
@@ -152,17 +155,41 @@ internal sealed partial class CoatStudio
             }
         }
         undoBtn.Enabled=undo.Count>0;redoBtn.Enabled=redo.Count>0;
-        clear.Enabled=design.Marks.Length>0;reset.Enabled=!Same(initial,design);
+        RefreshLayers();QueueRecovery();reset.Enabled=!Same(initial,design);
         RefreshInk();
     }
     void RefreshInk(){
         if(!spatial)SyncAtlas();
         RefreshCat();playground?.Change(Current);
     }
-    void Commit(){
+    static string BackupName(string file)=>Path.Combine(Path.GetDirectoryName(file)!,
+        Path.GetFileNameWithoutExtension(file)+" "+DateTime.Now.ToString("yyyy-MM-dd HHmmss fff")+".json");
+    static Pattern? ReadCustom(string file){
         try{
-            design.Save();
-            saved=design;changed=false;dirty.Text="Saved";
+            using var stream=new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.Read);
+            if(stream.Length is <=0 or >=1048576)return null;
+            var coat=System.Text.Json.JsonSerializer.Deserialize<Pattern>(stream,StudioJson);
+            return coat?.Valid==true?coat:null;
+        }catch(Exception e)when(e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException){return null;}
+    }
+    bool SaveDesign(string file,Func<bool> confirm){
+        if(File.Exists(file)){
+            var current=ReadCustom(file);
+            if(current==null||!Same(current,saved)&&!Same(current,design)){
+                if(!confirm())return false;
+                File.Copy(file,BackupName(file),false);
+            }
+        }
+        design.Save(file);
+        return true;
+    }
+    void Commit(){
+        StopWalk();
+        try{
+            if(!SaveDesign(Pattern.Location,()=>MessageBox.Show(this,
+                "Replace the existing My cat? A dated copy of the previous file will stay in the App folder.",
+                "Save and apply",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes))return;
+            saved=design;changed=false;ClearRecovery();dirty.Text="Saved";
             if(design.Marks.Length!=0&&!design.MapOnly)PaintPlan.Start(parent,parentId);
             if(parent!=0&&ForegroundWatch.GetWindowThreadProcessId(parent,out var pid)!=0&&pid==parentId&&
                 Native.PostMessageW(parent,Overlay.StudioSaved,0,0)){committed=true;Close();}
@@ -177,6 +204,13 @@ internal sealed partial class CoatStudio
             case K.Control|K.Shift|K.Z:case K.Control|K.Y:History(true);break;
             case K.Control|K.S:Commit();break;
             case K.F:ShowParts();break;
+            case K.L:ShowLayers();break;
+            case K.J:ChooseTip();break;
+            case K.R:ChooseRegion();break;
+            case K.T:ShowStamps();break;
+            case K.H:FromPhoto();break;
+            case K.W:ToggleWalk();break;
+            case K.Oemcomma:case K.OemPeriod:StopWalk();AdvanceWalk(keyData==K.Oemcomma?-1:1);break;
             case K.G:ShowViews();break;
             case K.End:Look(0,-90);break;
             case K.B:Tool(0);break;
@@ -194,19 +228,24 @@ internal sealed partial class CoatStudio
             case K.Shift|K.Left:Turn(-1);break;
             case K.Shift|K.Right:Turn(1);break;
             case K.Control|K.Left:case K.Control|K.Right:case K.Control|K.Up:case K.Control|K.Down:
-                stage.Focus();
+                StopWalk();stage.Focus();
                 var q=cursor??new Point(stage.Width/2,stage.Height/2);
                 int step=Math.Max(1,picture.Width/180);
                 switch(keyData&K.KeyCode){
                     case K.Left:q.X-=step;break;case K.Right:q.X+=step;break;
                     case K.Up:q.Y-=step;break;case K.Down:q.Y+=step;break;
                 }
-                cursor=new Point(Math.Clamp(q.X,1,stage.Width-1),Math.Clamp(q.Y,1,stage.Height-1));
+                cursor=new Point(Math.Clamp(q.X,0,Math.Max(0,stage.Width-1)),Math.Clamp(q.Y,0,Math.Max(0,stage.Height-1)));
                 stage.Invalidate();status.Text="Ctrl + arrows move the brush. Enter applies the tool.";break;
             case K.Enter when stage.Focused:
-                previous=cursor??new Point(stage.Width/2,stage.Height/2);
+                StopWalk();previous=cursor??new Point(stage.Width/2,stage.Height/2);
                 if(tool==2)Sample(previous);
-                else {Stroke(previous);stroking=false;}
+                else {
+                    int before=design.Marks.Length;
+                    Stroke(previous);stroking=false;
+                    if(design.Marks.Length==before&&before<Pattern.Limit-1)
+                        status.Text=region==0?"Move the brush onto a new spot on the cat.":"Move the brush onto "+regions.Text.ToLowerInvariant()+".";
+                }
                 break;
             case K.Home:Orbit(0,22);Zoom(100-zoom);break;
             case K.V:SwitchView(!spatial);break;
@@ -221,18 +260,24 @@ internal sealed partial class CoatStudio
         return true;
     }
     void Shortcuts(){
+        StopWalk();
+        var screen=Screen.FromControl(this).WorkingArea;
         using var dialog=new Form{Text="Coat Studio shortcuts",ShowIcon=false,ShowInTaskbar=false,StartPosition=FormStartPosition.CenterParent,
             MaximizeBox=false,MinimizeBox=false,FormBorderStyle=FormBorderStyle.FixedDialog,BackColor=CatTheme.Paper,ForeColor=CatTheme.Ink,
-            ClientSize=new(D(458),D(501)),Font=Font};
+            ClientSize=new(Math.Min(D(458),screen.Width-D(32)),Math.Min(D(501),screen.Height-D(64))),
+            Font=Font,AutoScroll=true,AutoScaleMode=AutoScaleMode.None};
         dialog.HandleCreated+=(_,_)=>CatTheme.Frame(dialog);
         int y=14;
         void Row(string command,string key){
-            dialog.Controls.Add(new Label{Text=command,Bounds=new(D(16),D(y),D(260),D(23))});
-            dialog.Controls.Add(new Label{Text=key,Font=bold,Bounds=new(D(282),D(y),D(162),D(23))});
-            y+=23;
+            dialog.Controls.Add(new Label{Text=command,Bounds=new(D(16),D(y),D(260),D(20))});
+            dialog.Controls.Add(new Label{Text=key,Font=bold,Bounds=new(D(282),D(y),D(162),D(20))});
+            y+=20;
         }
+        Row("Choose layers or regions","L, R");
+        Row("Add stamps or use a photo","T, H");
+        Row("Play walk or step through frames","W, comma, period");
         Row("Brush, eraser, color picker","B, E, I");
-        Row("Choose brush color","C");
+        Row("Choose brush style or color","J, C");
         Row("Smaller or larger brush","[   ]");
         Row("Move brush on canvas","Ctrl + arrows");
         Row("Apply tool on canvas","Enter");

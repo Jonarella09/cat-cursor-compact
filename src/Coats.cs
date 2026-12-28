@@ -6,7 +6,7 @@ internal enum Coat { Black, OrangeTabby, SilverTabby, Snowdrop, Mocha, Midnight,
 
 // A native palette can be painted without converting the underlying cat
 // into the patch templates. The source follows the animation bank.
-internal readonly record struct CoatSource(Coat Id, Pattern? Draft=null)
+internal readonly record struct CoatSource(Coat Id, Pattern? Draft=null, bool TrackFur=false)
 {
     public static implicit operator CoatSource(Coat id)=>new(id);
 }
@@ -68,6 +68,14 @@ internal static class Coats
     static uint Byte(float value,uint alpha)=>(uint)Math.Clamp((int)(value+.5f),0,(int)alpha);
     internal static void Recolor(Span<uint> palette,CoatSource source)
     {
+        if(source.TrackFur){
+            // Classify the original palette, before two different materials
+            // can collapse to a single user-selected RGB value.
+            var raw=palette.ToArray();
+            Recolor(palette,source with{TrackFur=false});
+            FurSurface.TagNative(raw,palette,Tabby(source.Id));
+            return;
+        }
         var id=source.Id;
         var custom=source.Draft;
         if((id is Coat.Black or Coat.OrangeTabby)&&custom==null)return;
@@ -191,4 +199,3 @@ internal static class Coats
         return bmp;
     }
 }
-

@@ -106,6 +106,7 @@ internal static partial class DirectUpdate
         Require(!Directory.Exists(backup)&&!File.Exists(backup),"A rollback folder already exists.");
         string older=Path.Combine(root,"App"),newer=Path.Combine(stage,"App");
         var from=RunningVersion(old);
+        OwnerTools.RequireNoRestore(older);
         CoatTransfer.Migrate(older,newer,from,version);
         if(OtherWindows(old,false)||((Read(old.Id)^flags)&0x5ffff7fb)!=0||Read(old.Id,22)!=sizes||Read(old.Id,27)!=dot)
             throw new IOException("Your current settings changed. Retry when the app is ready.");
@@ -114,6 +115,7 @@ internal static partial class DirectUpdate
         bool backed=false,installed=false;
         Process? next=null;
         try{
+            OwnerTools.RequireNoRestore(older);
             CoatTransfer.Confirm(older,newer,from.Major);
             Directory.Move(root,backup);backed=true;
             Directory.Move(stage,root);installed=true;
@@ -133,7 +135,12 @@ internal static partial class DirectUpdate
             using var original=Start(root,useDot);
             throw new IOException("The previous version was restored. "+failure.Message,failure);
         }finally{next?.Dispose();}
-        report(100,"Your settings and coat have been checked.");
+        try{
+            var history=Path.Combine(root,"App","Update history.txt");
+            var lines=File.Exists(history)?File.ReadAllLines(history):[];
+            File.WriteAllLines(history,lines.TakeLast(29).Append($"{DateTime.Today:yyyy-MM-dd}    {from} → {version}    Checked startup and settings"));
+        }catch(Exception e)when(e is IOException or UnauthorizedAccessException){}
+        report(100,"Checked your settings and coat.");
         return backup;
     }
     static Version RunningVersion(Process old){
@@ -147,9 +154,10 @@ internal static partial class DirectUpdate
         var from=RunningVersion(old);
         Require(from==StableRelease.Current&&version>from&&Allowed(version,package),"The running version or selected release changed.");
         Require((Read(pid)&1)==0,"Resume Cat Cursor before updating.");
+        OwnerTools.RequireNoRestore(oldApp);
         OtherWindows(old,false);
-        string temp=Path.Combine(Path.GetFullPath(folder),"CatSetup-"+Guid.NewGuid().ToString("N"));
-        Require(!temp.StartsWith(root+"\\",StringComparison.OrdinalIgnoreCase)&&temp.Length+Kit.Length+1<144,"Choose a shorter setup folder outside Cat Cursor.");
+        string temp=SetupDirectory(folder,Guid.NewGuid())??throw new InvalidDataException("Choose a shorter setup folder outside Cat Cursor.");
+        Require(!temp.StartsWith(root+"\\",StringComparison.OrdinalIgnoreCase),"Choose a setup folder outside Cat Cursor.");
         string? stage=null;
         string retireFrom=root;
         Directory.CreateDirectory(temp);

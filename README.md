@@ -1,36 +1,32 @@
 # Cat Cursor Compact
 
-**5.0.1 Direct · Windows 11 x64**
+**6.0.1 · Windows 11 x64**
 
-A little cat follows the pointer, reaches for clicks and settles down when you stop moving. Pick one of 17 coats, paint your own in Coat Studio or switch back to the Windows cursor in selected apps.
+A little cat follows your pointer, bats at clicks and curls up when you stop moving. Pick one of 17 coats, paint your own in Coat Studio or let your favorites take turns.
 
-[**Download 5.0.1 for Windows · 95.7 MB**](https://github.com/Jonarella09/cat-cursor-compact/releases/download/v5.0.1/CatCursor-5.0.1-Setup-x64.zip) · [Try the coat preview](https://jonarella09.github.io/cat-cursor-compact/) · [Release notes](https://github.com/Jonarella09/cat-cursor-compact/releases/tag/v5.0.1) · [Build from source](BUILDING.md)
+[**Download 6.0.1 for Windows · 444.7 MB**](https://github.com/Jonarella09/cat-cursor-compact/releases/download/v6.0.1/CatCursor-6.0.1-Setup-x64.zip) · [Preview the coats](https://jonarella09.github.io/cat-cursor-compact/) · [Release notes](https://github.com/Jonarella09/cat-cursor-compact/releases/tag/v6.0.1) · [Build and test](BUILDING.md)
 
-## What changed in 5.0.1
+## Get started
 
-Windows could treat the transparent overlay as a full-screen app and turn on Do Not Disturb. The overlay now stays smaller than the display, even at the edges. When the cat hides while you type, it no longer asks Windows to activate or reorder windows.
+1. Choose **Extract All** and use a new writable folder. The ZIP includes the prepared animations and the .NET 10 desktop runtime. Keep roughly 1.2 GB free for the download and extraction together.
+2. Run **Prepare Cat Cursor.exe** and choose **Start**. Setup checks the files offline. Select **Open log** if setup stops. The executables are unsigned. Compare the ZIP with the SHA-256 on the release page before opening it.
+3. Exit any older cat from its tray menu. In **Cat Cursor Compact**, open **Cat Cursor with dot.exe** or use **App/CatCursorCompact.exe** to keep the Windows arrow. The app takes about 541 MB. Keep the folder together, including **Installed files.json**.
+4. Right-click the black cat in the notification area. Under **Windows**, choose whether to launch at sign-in or create shortcuts.
 
-**Upgrading from 5.0.0?** Download the ZIP above. In 5.0.0 and earlier, **Updates → Check now** only offers major releases and skips this patch.
+## Keep your cats
 
-## Install
+From **5.0.1**, save and close Coat Studio and choose **Updates → Check now → Upgrade now**. The updater verifies the download, transfers your settings and checks the restart. It reclaims matching program files and leaves personal files in the previous folder.
 
-1. Save and close Coat Studio if it’s open. Download **CatCursor-5.0.1-Setup-x64.zip**. The Windows executables are unsigned. Check the SHA-256 digest against the release notes.
-2. Choose **Extract All** and use a new writable folder. We recommend 3 GB free on that drive. The kit builds the animation data locally.
-3. Run **Prepare Cat Cursor.exe**, select **Start** and let it finish verifying the files. If setup stops, choose **Open log** for details.
-4. Exit any previous copy from the tray. In **Cat Cursor Compact**, open **Cat Cursor with dot.exe**. To keep the Windows pointer, open **App/CatCursorCompact.exe**.
+From **Preview 14**, save a backup under **Search & tools → Back up settings** and install from the ZIP. This preview disabled update checks. Accept the transfer if offered or use **Search & tools → Restore**. Check your coat, settings, app rules and shortcuts before retiring the old copy. For one painted coat, use **Updates → Import coat** and select **App/My cat.json**.
 
-## Keep your cat
+## Explore
 
-Accept the transfer prompt if offered. Keep your previous folder until you’ve checked your coat, preferences, app rules and **Movement → Start with Windows**. To import a painted coat manually, choose **Updates → Import coat** and select **App/My cat.json** from the old folder.
+- **Ctrl+P** opens the pointer editor. Try a paw, ring or dot against both light and dark surfaces. Apply when ready.
+- **Ctrl+R** lets you choose which cats rotate and when. Use **Ctrl+L** for your saved coats.
+- **Ctrl+K** searches settings and opens backups and diagnostics. Backups can contain app names and personal designs.
+- **App rules** can hide the cat or give individual apps a different coat, size or behavior.
+- **Updates** checks stable releases on demand. You can also enable alerts for major releases and important fixes.
 
-## Future updates
+Share the original download link. A used app folder can contain personal settings and artwork.
 
-From 5.0.1, **Updates → Check now** shows the latest stable release with a short changelog. Choose **Install fix** for patches, **Update now** for feature releases or **Upgrade now** for a new major version. Automatic alerts remain major-only. Save and close Coat Studio first.
-
-The official updater verifies the ZIP, transfers your coat and settings and checks the restart before reclaiming old program files. Keep **Installed files.json** beside the **App** folder. Modified files and personal files stay in the previous folder. Manually downloaded ZIPs and separate installations stay untouched.
-
-## Source
-
-The [Windows app](src), [launchers](launcher), [setup window](window), [coat map generator](maps), [preparation scripts](setup) and [website](docs) are here. To build [5.0.1](https://github.com/Jonarella09/cat-cursor-compact/tree/v5.0.1), you also need a Windows setup ZIP for the runtime and animation dependencies.
-
-Original cat and motion reference by [@bitan_builds](https://cat-cursor-xi.vercel.app/#play). See the offline kit for third-party notices.
+Original cat and motion reference by [@bitan_builds](https://cat-cursor-xi.vercel.app/#play). See the included notices. Personal evaluation only. Public redistribution rights for the artwork remain unconfirmed.

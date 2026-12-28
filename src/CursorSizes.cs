@@ -17,33 +17,37 @@ internal readonly record struct CursorSizes(int Normal,int Menu){
 internal sealed class SizeRail:Control {
     readonly Action<int> change;
     readonly Action finish;
+    readonly int low,high;
+    readonly string suffix;
+    int Limit(int v)=>Math.Clamp(v,low,high);
     bool hover;
     int value;
     int U(double x)=>Desk.U(this,x);
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal int Value{
         get=>value;
-        set{int v=CursorSizes.Limit(value);if(this.value==v)return;
+        set{int v=Limit(value);if(this.value==v)return;
             this.value=v;Invalidate();if(IsHandleCreated)AccessibilityNotifyClients(AccessibleEvents.ValueChange,-1);}
     }
     sealed class AccessibleSlider(SizeRail bar):ControlAccessibleObject(bar){
-        public override string? Value{get=>bar.Value+"%";set{if(int.TryParse(value?.TrimEnd('%'),out int n))bar.change(CursorSizes.Limit(n));}}
+        public override string? Value{get=>bar.Value+bar.suffix;set{if(int.TryParse(value?.Replace(bar.suffix.Length>0?bar.suffix:"%",string.Empty),out int n))bar.change(bar.Limit(n));}}
     }
     protected override AccessibleObject CreateAccessibilityInstance()=>new AccessibleSlider(this);
-    internal SizeRail(string title,Action<int> change,Action finish){
+    internal SizeRail(string title,Action<int> change,Action finish,int low=CursorSizes.Min,int high=CursorSizes.Max,string suffix="%"){
+        this.low=low;this.high=high;this.suffix=suffix;value=low;
         this.change=change;this.finish=finish;
         AccessibleRole=AccessibleRole.Slider;AccessibleName=title;
-        AccessibleDescription="Arrow keys adjust one percent. Page Up and Page Down adjust five. Home and End set the limits.";
+        AccessibleDescription="Arrow keys adjust one step. Page Up and Page Down adjust five. Home and End set the limits.";
         Cursor=Cursors.Hand;TabStop=true;ResizeRedraw=true;DoubleBuffered=true;
     }
     protected override bool IsInputKey(Keys key)=>key is Keys.Home or Keys.End or Keys.Left or Keys.Right or Keys.Up or Keys.Down or Keys.PageDown or Keys.PageUp||base.IsInputKey(key);
     protected override void OnKeyDown(KeyEventArgs e){
         int? next=e.KeyCode switch{Keys.Left or Keys.Down=>Value-1,Keys.Right or Keys.Up=>Value+1,
-            Keys.PageDown=>Value-5,Keys.PageUp=>Value+5,Keys.Home=>CursorSizes.Min,Keys.End=>CursorSizes.Max,_=>(int?)null};
-        if(next is int n){change(CursorSizes.Limit(n));e.SuppressKeyPress=true;}else base.OnKeyDown(e);
+            Keys.PageDown=>Value-5,Keys.PageUp=>Value+5,Keys.Home=>low,Keys.End=>high,_=>(int?)null};
+        if(next is int n){change(Limit(n));e.SuppressKeyPress=true;}else base.OnKeyDown(e);
     }
     int Span=>Math.Max(1,Width-2*U(17));
-    internal int At(int x)=>CursorSizes.Limit(CursorSizes.Min+(int)Math.Round((x-U(17))*100d/Span));
+    internal int At(int x)=>Limit(low+(int)Math.Round((x-U(17))*(double)(high-low)/Span));
     protected override void OnMouseDown(MouseEventArgs e){
         base.OnMouseDown(e);if(e.Button!=MouseButtons.Left)return;
         Focus();Capture=true;change(At(e.X));Invalidate();
@@ -57,11 +61,11 @@ internal sealed class SizeRail:Control {
     protected override void OnLostFocus(EventArgs e){base.OnLostFocus(e);Invalidate();}
     protected override void OnPaint(PaintEventArgs e){
         var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
-        int l=U(17),y=Height/2,x=l+(int)Math.Round(Span*(Value-CursorSizes.Min)*.01);
+        int l=U(17),y=Height/2,x=l+(int)Math.Round(Span*(Value-low)/(double)(high-low));
         Desk.Box(g,new(l,y-U(4),Span,U(8)),T.Line,U(4));
         Desk.Box(g,new(l,y-U(4),x-l,U(8)),T.Accent,U(4));
         void Circle(int a,int b,int r,Color color){using var ink=new SolidBrush(color);g.FillEllipse(ink,a-r,b-r,2*r,2*r);}
-        for(int p=10;p<100;p+=10){
+        for(int p=Span>U(225)?10:25;p<100;p+=Span>U(225)?10:25){
             int tick=l+(int)Math.Round(Span*p*.01);
             Circle(tick,y,U(1.3),tick<x?T.AccentInk:T.Muted);
         }

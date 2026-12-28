@@ -27,7 +27,9 @@ internal sealed class WindowsStartup(Func<string?> read,Action<string?> write)
         UnauthorizedAccessException or System.Security.SecurityException or NotSupportedException or ArgumentException;
     static bool Supported(string path)=>Path.IsPathFullyQualified(path)&&path.Length>3&&
         char.IsAsciiLetter(path[0])&&path[1]==':'&&path[2]=='\\'&&
-        path.IndexOfAny(['"','\n','\r','\0'])<0&&Path.GetFileName(path).Equals(FileName,StringComparison.OrdinalIgnoreCase);
+        !path.AsSpan(3).ContainsAny(':','/')&&!path.Any(c=>c<' '||"\"<>|?*".Contains(c))&&
+        Path.GetFileName(path).Equals(FileName,StringComparison.OrdinalIgnoreCase)&&
+        path==Path.GetFullPath(path)&&path[3..].Split('\\').All(p=>!p.EndsWith(' ')&&!p.EndsWith('.'));
     internal Entry? Get(){
         string? value=read();
         if(value==null)return null;
@@ -38,9 +40,12 @@ internal sealed class WindowsStartup(Func<string?> read,Action<string?> write)
         }
         throw new InvalidDataException("Another program uses the Cat Cursor Compact startup entry. It was left alone.");
     }
-    internal void Set(Entry? expected,Entry? next){
-        if(next!=null&&(!Supported(next.Path)||next.Command.Length>260))
+    internal static void Check(Entry next){
+        if(!Supported(next.Path)||next.Command.Length>260)
             throw new IOException("Start with Windows needs Cat Cursor in a shorter local folder.");
+    }
+    internal void Set(Entry? expected,Entry? next){
+        if(next!=null)Check(next);
         if(Get()!=expected)throw new IOException("Startup changed. Reopen the setting and try again.");
         if(next==expected)return;
         write(next?.Command);

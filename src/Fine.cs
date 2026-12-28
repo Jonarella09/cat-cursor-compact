@@ -2,8 +2,9 @@ using static System.Math;
 
 // The authored key remains available for gestures, debug and wake transitions.
 // Pixel caching and presentation use the exact, higher-density rig sample.
-internal sealed class FineBank(CoatSource coat) : IDisposable
+internal sealed class FineBank(CoatSource coat,StoredPose? anchor=null) : IDisposable
 {
+    internal readonly bool StoresLand=File.Exists(Path.Combine(AppContext.BaseDirectory,(Coats.Tabby(coat.Id)?"Orange":"")+"Land0.frames"));
     internal const int Start=Atlas.Total+64*28+32*24, Dream=Start,
         Walk=Dream+32*948, Land=Walk+64*168, Tail=Land+32*384, Sit=Tail+32*576, End=Sit+32*576,
         Total=End-Start;
@@ -11,6 +12,13 @@ internal sealed class FineBank(CoatSource coat) : IDisposable
     byte[]? scratch;
     IdleFile? current;
     readonly string prefix=Coats.Tabby(coat.Id)?"Orange":"";
+    readonly sbyte[] storedBreathing=new sbyte[8];
+    internal bool StoredBreathing(int heading){
+        int part=heading/4;
+        ref sbyte value=ref storedBreathing[part];
+        if(value==0)value=File.Exists(Path.Combine(AppContext.BaseDirectory,prefix+"Breathe"+part+".frames"))?(sbyte)1:(sbyte)-1;
+        return value==1;
+    }
     internal void Draw(int key,int previous,Span<uint> pixels,out int dx,out int dy,out Rectangle box){
         (int slot,int first,int size,string name)=key switch{
             <Walk=>(0,Dream,32*948,"Dream"),
@@ -21,7 +29,7 @@ internal sealed class FineBank(CoatSource coat) : IDisposable
         };
         int partSize=size/8,part=(key-first)/partSize;
         first+=part*partSize;
-        var file=banks[slot*8+part]??=new IdleFile(prefix+name+part,coat,partSize,scratch??=new byte[131072]);
+        var file=banks[slot*8+part]??=new IdleFile(prefix+name+part,coat,partSize,scratch??=new byte[131072],anchor);
         if(current!=file){file.Invalidate();current=file;}
         file.Expand(key-first,pixels,out dx,out dy,previous-first);
         box=file.Bounds;

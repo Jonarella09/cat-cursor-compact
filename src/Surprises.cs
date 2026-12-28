@@ -20,12 +20,15 @@ internal sealed class SurpriseClock
     internal SurpriseClock(Random? source=null){random=source??Random.Shared;}
     internal void Cancel(){end=kind=manual=0;Elapsed=0;}
     internal void TryNow(int choice)=>manual=choice;
+    internal void Greet(int choice){
+        if(enabled&&manual==0&&kind==0)manual=choice;
+    }
     static readonly long Second=Stopwatch.Frequency;
     long Wait(){
         // A two-minute gap, then a fresh exponential draw. No hourly quota.
         return (long)(Second*(120-1160*Log(1-random.NextDouble())));
     }
-    internal int Tick(long now,bool free,bool idle){
+    internal int Tick(long now,bool free,bool idle,Temperament? traits=null){
         if(!enabled&&manual==0&&kind==0)return 0;
         if(last!=0&&now-last>Second*3){
             // Don't accumulate reactions through sleep, lock, or excluded apps.
@@ -45,7 +48,11 @@ internal sealed class SurpriseClock
         manual=0;
         if(chosen==0){
             int pick=random.Next(100);
-            chosen=idle&&pick<35?3:pick<67?1:2;
+            if(traits is {} mood){
+                int purr=idle?(int)(8+44*mood.Affection):0;
+                double hearts=.12+.74*mood.Affection;
+                chosen=pick<purr?3:pick<purr+(100-purr)*hearts?1:2;
+            }else chosen=idle&&pick<35?3:pick<67?1:2;
         }
         next=now+Wait();
         if(chosen==3)return 3;

@@ -11,6 +11,25 @@ internal static class Program
         try {
             Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+            if(args is ["--link-test",var linkDir])return CatLinks.Test(linkDir);
+            if(args is [CatLinks.Command]){
+                nint live=FindWindowW(null,"Cat Cursor overlay");
+                if(live!=0){
+                    ForegroundWatch.GetWindowThreadProcessId(live,out uint appPid);
+                    using var previous=Process.GetProcessById((int)appPid);
+                    if(string.Equals(previous.MainModule?.FileName,Environment.ProcessPath,StringComparison.OrdinalIgnoreCase))
+                        return Native.PostMessageW(live,Overlay.SettingsMessage,20,0)?0:1;
+                }
+                bool dot=true;
+                try{var active=WindowsStartup.User.Get();if(active?.Is(WindowsStartup.Executable)==true)dot=active.Dot;}
+                catch(Exception e) when(WindowsStartup.Recoverable(e)){}
+                return Run(false,dot,showSettings:true);
+            }
+            if(args is ["--text-test"])return Overlay.TextChecks();
+#if CAT_LAB
+            if(args is ["--turn-study-test",var anglesDir])return Renderer.TurnStudy(anglesDir);
+            if(args is ["--study-test",var viewFolder])return Renderer.Study(viewFolder);
+#endif
             if(args is ["--retire-updater",var worker]&&int.TryParse(worker,out int retireId))return DirectUpdate.Retire(retireId);
             if(args is ["--install-release",var ownerProcess,var version,var package,var workspace]){
                 if(!int.TryParse(ownerProcess,out int processId)||!StableRelease.ParseVersion(version,out var to)||
@@ -18,7 +37,16 @@ internal static class Program
                 return DirectUpdate.Run(processId,to,package,workspace);
             }
             if(args is ["--finish-update",var cleanerId,var nonce]&&int.TryParse(cleanerId,out int updaterId))return DirectUpdate.Finish(updaterId,nonce);
+            if(args.Length>0&&(args[0]=="--offline"||args[0]=="--parity"))return HybridLab.Run(args);if(args is ["--cache-test"])return CacheTest.Run();
             if(args is ["--inventory-test"])return DirectUpdate.InventoryTest();
+            if(args is ["--library-test",var shelf])return CatLibrary.Check(shelf);
+            if(args is ["--behavior-test",var changeFolder]){Application.EnableVisualStyles();return EverydayWindow.Check(changeFolder);}
+            if(args is ["--rotation-test",var rotDir]){Application.EnableVisualStyles();return RotationTests.Run(rotDir);}
+            if(args is ["--tools-test",var utilityFolder]){Application.EnableVisualStyles();return OwnerTools.Check(utilityFolder);}
+            if(args is ["--personality-test"])return PersonalityTest.Run();
+            if(args is ["--pointer-test"])return Overlay.TestPointerModes();
+            if(args is ["--profiles-test"])return AppProfileTests.Run();
+            if(args is ["--profiles-test",var profileDir]){Application.EnableVisualStyles();return AppProfileTests.Run(profileDir);}
             if(args is ["--installer-test"])return DirectUpdate.Test();
             if(args is ["--migration-test",var upgradeFolder])return CoatTransfer.Check(upgradeFolder);
             if(args is ["--tora-test",var toraFolder])return ToraCheck.Run(toraFolder);
@@ -42,12 +70,16 @@ internal static class Program
             }
             if(args is ["--finish-coat",var planTarget,var process]&&nint.TryParse(planTarget,out var parent)&&uint.TryParse(process,out var id))return PaintPlan.Finish(parent,id);
             if(args is ["--studio",var hwnd]&&nint.TryParse(hwnd,out var owner))return CoatStudio.Open(owner);
+            if(args is ["--banks-test"])return BankTest.Run();
             if(args is ["--rig-test"])return RigTest.Run();
             if(args is ["--studio-test",var output])return StudioTest.Run(output);
             if(args is ["--coat-test",var folder])return CoatTests.Run(folder);
             if(args is ["--composition-test"])return CompositionTest.Run();
             if(args is ["--warp-test"])return CompositionTest.Run(true);
             if(args is ["--direct-test"])return CompositionTest.Run(true,true);
+            if(args is ["--fade-test"])return Overlay.FadePresentationTest();
+            if(args is ["--hiddeninput-test"])return Overlay.HiddenInputTest();
+            if(args is ["--dotui-test",var df]){Application.EnableVisualStyles();return DotWindow.Check(df);}
             if(args is ["--dot-test"])return OptionalDot.Check();
             if(args is ["--sizes-test"])return SizeChecks.Run();
             if(args is ["--release-probe"])return ReleaseProbe.Run();
@@ -88,10 +120,12 @@ internal static class Program
             if(args.Length>0&&!trial)return 2;
             return Run(trial);
         } catch(Exception ex){
-            if(smoke||probe||trial||args.Any(a=>a.EndsWith("-test")||a=="--verify-start")) Console.Error.WriteLine(ex);
+            // A modal error would leave the updater unable to roll back the running executable.
+            if(smoke||probe||trial||args.Any(a=>a.EndsWith("-test")||a=="--verify-start")||
+               ((args is [] or ["--dot"])&&DirectUpdate.InProgress())) Console.Error.WriteLine(ex);
             else MessageBox.Show(ex.Message,"Cat Cursor could not continue",MessageBoxButtons.OK,MessageBoxIcon.Warning);
             return 1;
-        }finally{CompositionHost.Shutdown();}
+        }finally{DrawWorker.Close();CompositionHost.Shutdown();}
     }
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     static extern bool SetForegroundWindow(nint hwnd);
@@ -115,16 +149,23 @@ internal static class Program
         Application.Run(dialog);
         return 0;
     }
-    static int Run(bool trial,bool startDot=false,bool verify=false,string? testFolder=null)
+    static int Run(bool trial,bool startDot=false,bool verify=false,string? testFolder=null,bool showSettings=false)
     {
+        bool updating=!trial&&!verify&&DirectUpdate.InProgress();
         using var instance=new Mutex(true,testFolder==null?@"Local\CatCursorPreview_68F90817":null,out bool first);
         if(!first){
-            if(verify)return 3;
+            if(verify||updating)return 3;
             if(!trial)MessageBox.Show("A cat is already running. Check the version in its tray menu. Choose Exit there before opening another copy.",BuildInfo.Product);
             return 0;
         }
         Application.EnableVisualStyles();
-        Pattern? imported=!trial&&!verify?CoatTransfer.OnLaunch(ref startDot):null;
+        // Direct updates have already migrated this copy, even when it has no saved settings.
+        Pattern? imported=null;
+        if(!trial&&!verify&&!updating){
+            bool restored=OwnerTools.RestoreOnLaunch(out bool hadPending);
+            if(restored&&File.Exists(Pattern.Location))imported=Pattern.Load();
+            else if(!hadPending)imported=CoatTransfer.OnLaunch(ref startDot);
+        }
         using var window=new Overlay();
         using var menu=new ContextMenuStrip();
         var home=menu.Items.Add("Cat Cursor…");
@@ -132,7 +173,7 @@ internal static class Program
         var apps=menu.Items.Add("App rules…");
         var pause=menu.Items.Add("Pause");
         using var dot=new OptionalDot();
-        var dotItem=new ToolStripMenuItem("Show cursor dot") {
+        var dotItem=new ToolStripMenuItem("Show pointer marker") {
             ToolTipText="System-wide while the cat is active. Reloads your saved pointer scheme when hidden."
         };
         menu.Items.Add(dotItem);
@@ -145,21 +186,23 @@ internal static class Program
             if(tray.Visible)tray.ShowBalloonTip(5400,"Cat Cursor",message,ToolTipIcon.Warning);
             else Console.Error.WriteLine(message);
         }
+        using var wardrobe=new Wardrobe(window,Warn);
         void UpdateMode(){
             if(!started)return;
             bool asleep=paused||blocked||window.IsLocked;
-            window.Pause(paused||blocked);
-            if(!dot.TryChange(requested&&!asleep)){
+            window.Pause(paused||blocked,preserveFacing:blocked&&!paused);
+            if(!asleep)wardrobe.ResumePending();
+            if(!dot.TryChange((window.Profile.CursorDot??requested)&&!asleep)){
                 Warn("Windows could not change Normal Select. Reapply your saved scheme under Mouse Properties → Pointers if needed.");
-                requested=dot.Active;
+                if(window.Profile.CursorDot==null)requested=dot.Active;
             }
-            window.ReloadCursors();
+            window.ReloadCursors();window.SetPointerFeedback(dot);
             dotItem.Checked=requested;
             dotItem.Enabled=!paused;
             pause.Text=paused?"Resume":"Pause";
             tray.Text=BuildInfo.Tray(paused,blocked);
         }
-        using var watch=new ForegroundWatch(window.Handle,hidden=>{blocked=hidden;UpdateMode();});
+        using var watch=new ForegroundWatch(window.Handle,(hidden,profile)=>{blocked=hidden;window.ApplyOptions(window.Options,profile);if(!hidden)wardrobe.Apply();UpdateMode();});
         void LoadRules(){
             try{
                 var rules=trial?new Rules():Rules.Load();
@@ -174,12 +217,16 @@ internal static class Program
         window.ReloadRules+=LoadRules;
         window.ForegroundChanged+=()=>watch.Check(true);
         window.SessionChanged+=()=>{watch.Suspend(paused||window.IsLocked);UpdateMode();};
+        using var snooze=new System.Windows.Forms.Timer();
         void Toggle(){
+            snooze.Stop();
             if(invalidRules){LoadRules();if(invalidRules)return;}
             paused=!paused;
             watch.Suspend(paused||window.IsLocked);
             UpdateMode();
         }
+        snooze.Tick+=(_,_)=>{snooze.Stop();if(paused&&!invalidRules)Toggle();};
+        window.HotPause+=Toggle;
         Process? picker=null,studio=null;
         void OpenCenter(int page){
             try{
@@ -212,9 +259,17 @@ internal static class Program
         };
         pause.Click+=(_,_)=>Toggle();
         tray.DoubleClick+=(_,_)=>Toggle();
+        if(!trial&&!verify&&testFolder==null){
+            tray.Text="Starting "+BuildInfo.Product+"…";
+            tray.Visible=true;
+        }
         var prefs=trial?new Preferences():Preferences.Load();
-        dot.Recolor(prefs.DotColor);
-        window.Cat.Sizes=new(prefs.NormalSize,prefs.MenuSize);
+        dot.Choose(prefs.DotColor,new DotLook(prefs.DotAppearance));
+        window.UserSizes=new(prefs.NormalSize,prefs.MenuSize);
+        var pointer=prefs.Pointer;
+        if(!trial&&!window.BindKeys(pointer.Shortcuts)){pointer=pointer with{Shortcuts=false};Warn("Windows already uses a shortcut. Turn shortcuts on again after resolving the conflict.");}
+        window.ApplyOptions(pointer,default);
+        window.Behavior=PersonalityOptions.Unpack(prefs.Behavior);
         using var previewExpiry=new System.Windows.Forms.Timer{Interval=2400};
         previewExpiry.Tick+=(_,_)=>{
             if(Control.MouseButtons.HasFlag(MouseButtons.Left))return;
@@ -235,21 +290,23 @@ internal static class Program
         window.Cat.Bank.Face.Enabled=prefs.Reactive;
         void SavePreferences(){
             if(trial)return;
-            try{new Preferences(window.Cat.Orange,window.ScrollRoll,window.Cat.FadeAfterNap,window.MaxRate,window.ShakeTricks,
-                window.Cat.ReadingMode,window.BusyAnimation,window.Cat.Bank.Face.Enabled,window.Composing,window.Cat.AutoRest,window.SyncMonitor,window.Cat.UseReach,window.Sampling,window.Cat.Skin.ToString(),window.Surprises.Enabled,window.Cat.Sizes.Normal,window.Cat.Sizes.Menu,dot.Rgb).Save();}
+            try{new Preferences(Coats.Tabby(wardrobe.Default),window.ScrollRoll,window.Cat.FadeAfterNap,window.MaxRate,window.ShakeTricks,
+                window.Cat.ReadingMode,window.BusyAnimation,window.Cat.Bank.Face.Enabled,window.Composing,window.Cat.AutoRest,window.SyncMonitor,window.Cat.UseReach,window.Sampling,wardrobe.Default.ToString(),window.Surprises.Enabled,window.UserSizes.Normal,window.UserSizes.Menu,dot.Rgb,window.Options,wardrobe.Personality.Pack,wardrobe.Rotate,dot.Look.Packed).Save();}
             catch(Exception){Warn("The change is active for this session. Appearance.json could not be saved.");}
         }
         menu.Items.Add(new ToolStripSeparator());
         bool SelectCoat(Coat coat){
-            try{window.Cat.SetCoat(coat);}
-            catch(Exception e){Warn("Could not switch coats. "+e.Message);return false;}
-            window.RefreshAppearance();SavePreferences();return true;
+            if(!wardrobe.Select(coat))return false;
+            SavePreferences();return true;
         }
-        var skinMenu=Coats.Menu(window.Cat.Skin,SelectCoat);
+        wardrobe.Start(!trial&&prefs.CycleFavorites,window.Behavior,SavePreferences,()=>!paused&&!blocked,()=>OpenCenter(9),!trial&&!verify);
+        var skinMenu=Coats.Menu(wardrobe.Default,SelectCoat);
         menu.Items.Add(skinMenu);
         window.ReloadCoat+=()=>{
             if(File.Exists(Pattern.Location)&&SelectCoat(Coat.Custom))Coats.Mark(skinMenu,Coat.Custom);
         };
+        var library=menu.Items.Add("My cats…",null,(_,_)=>OpenCenter(6));
+        var tools=menu.Items.Add("Search && tools…",null,(_,_)=>OpenCenter(8));
         var edit=menu.Items.Add("Coat Studio…",null,(_,_)=>{
             try{
                 if(studio!=null&&!studio.HasExited){
@@ -364,7 +421,7 @@ internal static class Program
             :"Waiting for movement";
         menu.Items.Add(rates);
         var compose=new ToolStripMenuItem("Windows Composition"){
-            ToolTipText="Move a GPU-backed sprite across the desktop. Uncheck for the 2.4 renderer."
+            ToolTipText="Use the graphics processor to move the cat. Turn off to try layered windows."
         };
         window.Failed+=reason=>{
             compose.Checked=false;
@@ -390,25 +447,50 @@ internal static class Program
         var releaseZip=new ToolStripMenuItem("Download update"){Visible=false};
         var releases=new ToolStripMenuItem("Updates…",null,(_,_)=>OpenCenter(4));
         var motionHome=new ToolStripMenuItem("Movement settings…",null,(_,_)=>OpenCenter(1));
+        var restFor=new ToolStripMenuItem("Pause for");
+        foreach(int minutes in new[]{5,15,30})restFor.DropDownItems.Add(minutes+" minutes",null,(_,_)=>{
+            if(invalidRules)return;
+            if(!paused)Toggle();
+            snooze.Stop();snooze.Interval=minutes*60000;snooze.Start();
+        });
+        var precision=new ToolStripMenuItem("Shrink cat temporarily"){CheckOnClick=true};
+        precision.Click+=(_,_)=>window.SetPrecision(precision.Checked);
         var about=new ToolStripLabel(BuildInfo.Edition){AccessibleName=BuildInfo.Product,Enabled=false};
         menu.Items.Clear();
-        motion.DropDownItems.AddRange(new ToolStripItem[]{motionHome,new ToolStripSeparator(),reactive,reach,busy,roll,rest,nap,compose});
-        menu.Items.AddRange(new ToolStripItem[]{home,pause,new ToolStripSeparator(),skinMenu,edit,tricks,
-            new ToolStripSeparator(),dotItem,sizing,rates,motion,apps,appearance,new ToolStripSeparator(),releaseZip,releases,about});
-        menu.Items.Add("Exit Cat Cursor",null,(_,_)=>Application.ExitThread());
+        var desktop=new ToolStripMenuItem("Startup && shortcuts…",null,(_,_)=>OpenCenter(5));
+        var coats=new ToolStripMenuItem("Coats && tricks");
+        coats.DropDownItems.AddRange(new ToolStripItem[]{skinMenu,library,wardrobe.Menu,edit,new ToolStripSeparator(),tricks});
+        var marker=new ToolStripMenuItem("Pointer && size");
+        var styleLink=new ToolStripMenuItem("Pointer style…",null,(_,_)=>OpenCenter(10));
+        var behaviorLink=new ToolStripMenuItem("Behavior && typing…",null,(_,_)=>OpenCenter(7));
+        marker.DropDownItems.AddRange(new ToolStripItem[]{dotItem,styleLink,sizing,precision});
+        motion.DropDownItems.AddRange(new ToolStripItem[]{motionHome,behaviorLink,rates,new ToolStripSeparator(),reactive,reach,busy,roll,rest,nap,compose});
+        menu.Items.AddRange(new ToolStripItem[]{home,pause,restFor,new ToolStripSeparator(),coats,marker,motion,apps,desktop,appearance,
+            new ToolStripSeparator(),tools,releaseZip,releases,about});
+        var exitItem=menu.Items.Add("Exit Cat Cursor",null,(_,_)=>Application.ExitThread());
         using var menuFont=new Font("Segoe UI",10);
         using var titleFont=new Font("Segoe UI",11,FontStyle.Bold);
-        menu.Font=menuFont;home.Font=titleFont;home.Image=icon?.ToBitmap();
+        menu.Font=menuFont;home.Font=titleFont;
         var glyphs=new List<Image>();
         if(home.Image!=null)glyphs.Add(home.Image);
         void Style(){
+            precision.Checked=window.Precision;
             CatTheme.Refresh();
             for(int i=0;i<3;i++)((ToolStripMenuItem)appearance.DropDownItems[i]).Checked=modes[i]==CatTheme.Mode;
             CatTheme.Menu(menu);
-            TrayStyle.Apply(menu,home,pause,skinMenu,edit,tricks,rates,motion,apps,appearance,sizing,releases,glyphs);
+            TrayStyle.Apply(menu,home,pause,coats,edit,tricks,rates,motion,apps,appearance,marker,releases,glyphs,
+                (restFor,"\ue823"),(desktop,"\ue713"),(tools,"\ue721"),(exitItem,"\ue7e8"),
+                (styleLink,"\ue962"),(sizing,"\ue740"),(motionHome,"\ue916"),(behaviorLink,"\ue765"),
+                (library,"\ue8f1"),(releaseZip,"\ue896"));
         }
         menu.Opening+=(_,_)=>Style();
         
+        window.PointerCommand=(color,packed)=>{
+            if(color==0)return dot.Look.Packed+1;
+            if(color<1||color>0x1000000||!dot.Choose((int)color-1,new DotLook(packed)))return 0;
+            window.ReloadCursors();window.SetPointerFeedback(dot);SavePreferences();
+            return dot.Look.Packed+1;
+        };
         window.SettingsCommand=(op,arg)=>{
             switch(op){
                 case 1:Toggle();break;
@@ -427,12 +509,27 @@ internal static class Program
                 case 14:compose.PerformClick();break;
                 case 15:shakes.PerformClick();break;
                 case 21:lucky.PerformClick();break;
+                case 38:return window.TypingStatus()+1;
+                case 31:return window.Options.Pack+1;
+                case 32:
+                    if((uint)arg>63)return 0;
+                    var choice=PointerOptions.Unpack(arg);
+                    if(!trial&&!window.BindKeys(choice.Shortcuts))return 0;
+                    window.ApplyOptions(choice,window.Profile);SavePreferences();
+                    return window.Options.Pack+1;
+                case 33:window.SetPrecision(!window.Precision);return window.Precision?2:1;
+                case 34:return window.Precision?2:1;
+                case 35:return wardrobe.Personality.Pack+1;
+                case 36:
+                    wardrobe.SetPersonality(PersonalityOptions.Unpack(arg));watch.ObserveWalk(wardrobe.Personality.Companion);
+                    SavePreferences();return wardrobe.Personality.Pack+1;
+                case RotationPlan.Reload:return wardrobe.Reload();
                 case ReleaseWatch.Reload:alert?.ReloadPreference();break;
                 case OptionalDot.Read:return dot.Rgb+1;
                 case OptionalDot.Set:
                     if(!dot.Recolor(arg))return 0;
-                    window.ReloadCursors();SavePreferences();return dot.Rgb+1;
-                case CursorSizes.Read:return window.Cat.Sizes.Packed;
+                    window.ReloadCursors();window.SetPointerFeedback(dot);SavePreferences();return dot.Rgb+1;
+                case CursorSizes.Read:return window.UserSizes.Packed;
                 case CursorSizes.Preview:
                 case CursorSizes.MenuPreview:
                 case CursorSizes.Set:
@@ -440,17 +537,18 @@ internal static class Program
                         previewExpiry.Stop();
                         window.Cat.SampleMenuSize=op==CursorSizes.MenuPreview;
                         if(window.Cat.SampleMenuSize)previewExpiry.Start();
-                        window.ResizeCat(sz);
+                        window.UserSizes=sz;
+                        window.ResizeCat(op==CursorSizes.Set?Overlay.SizeFor(sz,window.Profile,window.Precision):sz,op==CursorSizes.Set);
                         if(op==CursorSizes.Set)SavePreferences();
                     }
-                    return window.Cat.Sizes.Packed;
+                    return window.UserSizes.Packed;
                 case 16:if((uint)arg<5)tricks.DropDownItems[arg].PerformClick();break;
                 case 17:CatTheme.Refresh();break;
                 case 18:return (int)Math.Round(window.EffectiveRate*100);
-                case 20:if(arg is >=0 and <=4)OpenCenter(arg);break;
+                case 20:if(arg is >=0 and <=5 or 7 or 10)OpenCenter(arg);break;
                 case 19:if(studio is {HasExited:false}){edit.PerformClick();break;}OpenDemo();break;
             }
-            int flags=1<<29|((int)window.Cat.Skin<<16)|(window.MaxRate<<21);
+            int flags=1<<29|((int)wardrobe.Default<<16)|(window.MaxRate<<21);
             void Flag(int bit,bool value){if(value)flags|=1<<bit;}
             Flag(0,paused);Flag(1,requested);Flag(2,blocked);Flag(3,window.SyncMonitor);
             Flag(4,reactive.Checked);Flag(5,reach.Checked);Flag(6,busy.Checked);Flag(7,roll.Checked);
@@ -467,11 +565,26 @@ internal static class Program
         }
         if(testFolder!=null){
             Style();TrayStyle.Check(menu,testFolder);
+            var savedSkin=wardrobe.Default;var usual=window.UserSizes;
+            var temporary=new AppProfile(NormalSize:42,MenuSize:25,Skin:Coat.Tora,Style:3);
+            for(int turn=0;turn<3;turn++){
+                window.ApplyOptions(pointer,temporary);
+                if(!wardrobe.Apply()||window.Cat.Skin!=Coat.Tora||window.Behavior.Style!=3||window.Cat.Sizes!=new CursorSizes(42,25))
+                    throw new Exception("App profile did not activate");
+                window.ApplyOptions(pointer,default);
+                if(!wardrobe.Apply()||window.Cat.Skin!=savedSkin||window.Behavior!=wardrobe.Personality||window.Cat.Sizes!=usual)
+                    throw new Exception("App profile changed global settings");
+            }
+            Console.WriteLine("Switched profiles three times and recovered the coat, personality and size.");
             int Q(int op=0,int arg=0)=>window.SettingsCommand(op,arg);
             foreach(var (action,bit) in new[]{(1,0),(2,1),(6,3),(8,4),(9,5),(10,6),(11,7),(13,8),(15,10),(21,30)}){
                 int before=Q(),after=Q(action),reset=Q(action);
                 if(((before^after)&1<<bit)==0||((before^reset)&1<<bit)!=0)throw new Exception("Toggle failed "+action);
             }
+            long design=DotLook.Create(11,4,14,0x723e99,true).Packed;
+            if(window.PointerCommand(0,0)!=1||window.PointerCommand(0x135790,design)!=design+1||
+               window.PointerCommand(0,0)!=design+1||dot.Rgb!=0x13578f||window.PointerCommand(1,-1)!=0||
+               window.PointerCommand(OptionalDot.Default+1,0)!=1)throw new Exception("Pointer command");
             if(Q(OptionalDot.Read)!=OptionalDot.Default+1||Q(OptionalDot.Set,0)!=1||Q(OptionalDot.Set,0xffffff)!=0x1000000||Q(OptionalDot.Set,-1)!=0||Q(OptionalDot.Set,OptionalDot.Default)!=OptionalDot.Default+1)throw new Exception("Dot colors");
             if(Q(CursorSizes.Read)!=CursorSizes.Default.Packed || Q(CursorSizes.Set,0)!=CursorSizes.Default.Packed||
                 Q(CursorSizes.MenuPreview,new CursorSizes(90,25).Packed)!=new CursorSizes(90,25).Packed||!window.Cat.SampleMenuSize||
@@ -481,15 +594,20 @@ internal static class Program
             if(((Q(5,0)>>21)&255)!=60||((Q(5,3)>>21)&255)!=144)throw new Exception("Rates failed");
             if(((Q(12,1)>>14)&3)!=1||((Q(12,0)>>14)&3)!=0)throw new Exception("Rest settings failed");
             if(((Q(4,(int)Coat.Tora)>>16)&31)!=(int)Coat.Tora||((Q(4,16)>>16)&31)!=16||((Q(4,3)>>16)&31)!=3)throw new Exception("Coats failed");
-            Console.WriteLine("Passed toggles, rates, rest and coat selection using the settings commands.");
+            Console.WriteLine("Passed toggles, rates, rest, pointer style and coat selection using the settings commands.");
             foreach(var g in glyphs)g.Dispose();return 0;
         }
         tray.Visible=true;
+        watch.ObserveWalk(wardrobe.Personality.Companion);
         LoadRules();
+        if(!paused&&!blocked&&!window.IsLocked){
+            tray.Text="Preparing "+Coats.For(window.Cat.Skin).Name+"…";
+            PrepareCoat.Load(window.Cat.Bank);
+        }
         started=true;
         window.Start(!(blocked||paused));
         UpdateMode();
-        using var watcher=trial?null:new ReleaseWatch(tray,releaseZip,()=>!window.IsLocked&&!paused&&!blocked,Warn);
+        using var watcher=trial||verify?null:new ReleaseWatch(tray,releaseZip,()=>!window.IsLocked&&!paused&&!blocked,Warn);
         if(imported is {Marks.Length:>0,MapOnly:false})PaintPlan.Start(window.Handle,(uint)Environment.ProcessId);
         alert=watcher;
         watcher?.Start();
@@ -504,6 +622,7 @@ internal static class Program
             };
             check.Start();
         }
+        if(showSettings)Native.PostMessageW(window.Handle,Overlay.SettingsMessage,20,0);
         try{Application.Run();}
         finally{started=false;tray.Visible=false;picker?.Dispose();studio?.Dispose();foreach(var g in glyphs)g.Dispose();}
         return 0;

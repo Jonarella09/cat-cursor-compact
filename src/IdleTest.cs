@@ -23,8 +23,10 @@ internal static class IdleTest
         readonly Point point=new(520,450);
         readonly int hz;
         readonly bool orange;
-        readonly long[] completed=new long[512], costs=new long[512], renderCosts=new long[512];
-        readonly int[] poses=new int[512];
+        // Measure all four seconds of the detailed tail, including the initial draw.
+        const int Capacity=4*144+1;
+        readonly long[] completed=new long[Capacity], costs=new long[Capacity], renderCosts=new long[Capacity];
+        readonly int[] poses=new int[Capacity];
         long start,end,due,previous,renderAllocation,threadAllocation;
         int frames,draws,overruns;
         ulong cycles;
@@ -34,7 +36,7 @@ internal static class IdleTest
         internal Pass(bool orange,bool legacy)
         {
             this.orange=orange;
-            hz=legacy?8:60;
+            hz=legacy?8:cat.MotionHz;
             CreateHandle(new CreateParams{Style=unchecked((int)0x80000000),ExStyle=0x080800A0,Width=1,Height=1});
             nint target=Handle;
             bell=PrecisionBell.TryStart(()=>Native.PostMessageW(target,Pulse,0,0))
@@ -101,7 +103,7 @@ internal static class IdleTest
                 Application.ExitThread();
                 return;
             }
-            if(draws>=costs.Length)throw new InvalidOperationException("Excess idle timer wakeups.");
+            if(draws>=hz*4+1||draws>=costs.Length)throw new InvalidOperationException("Excess idle timer wakeups.");
             double t=(now-start)/(double)Frequency;
             double dt=previous==0?1d/hz:(now-previous)/(double)Frequency;
             previous=now;
@@ -114,8 +116,8 @@ internal static class IdleTest
             renderAllocation+=GC.GetAllocatedBytesForCurrentThread()-allocated;
             renderCosts[draws]=b-a;
             costs[draws++]=c-a;
-            if(frames==0||cat.FrameKey!=poses[frames-1]){
-                poses[frames]=cat.FrameKey;
+            if(frames==0||cat.VisualKey!=poses[frames-1]){
+                poses[frames]=cat.VisualKey;
                 completed[frames++]=c;
             }
             double delay=cat.NextWakeSeconds;

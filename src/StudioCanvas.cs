@@ -16,7 +16,7 @@ internal sealed partial class CoatStudio
         };
         stage.MouseDown+=(_,e)=>{
             if(drawing||turning||panning)return;
-            stage.Focus();
+            StopWalk();stage.Focus();
             grab=e.Location;
             cursor=e.Location;
             if(e.Button==MouseButtons.Right){
@@ -88,7 +88,7 @@ internal sealed partial class CoatStudio
         }else bank.Fur!.Set(Current);
     }
     void SwitchView(bool useModel){
-        if(spatial==useModel)return;
+        StopWalk();if(spatial==useModel)return;
         if(useModel&&seated){seated=false;Mark(poses[pose],true);}
         spatial=useModel;pan=default;
         if(!spatial)SyncAtlas();
@@ -135,7 +135,7 @@ internal sealed partial class CoatStudio
     }
     unsafe void RefreshCat(){
         if(!spatial){
-        int key=ModelView.IdentityKey(pose,heading);
+        int key=pose==1?64+heading*28+walkFrame:ModelView.IdentityKey(pose,heading);
         var bits=image.LockBits(new(0,0,180,180),ImageLockMode.WriteOnly,image.PixelFormat);
         try{
             var pixels=new Span<uint>((void*)bits.Scan0,180*180);
@@ -209,8 +209,9 @@ internal sealed partial class CoatStudio
     // Only head and body use local X. The legs and ears use paired chains.
     static Spot Opposite(Spot s)=>s with{X=-s.X,Part=s.Part switch{1=>2,2=>1,3=>4,4=>3,7=>8,8=>7,_=>s.Part}};
     Size pickSize;
+    Spot lastDab;
     void Stroke(Point p){
-        if(picture.Width==0)return;
+        if(picture.Width==0||tip==2&&stroking)return;
         // The camera is fixed while painting. Pigment edits don't change the hit map.
         if(spatial&&(!drawing||!stroking||pickSize!=RasterSize())){RenderModel();pickSize=RasterSize();}
         var spots=new List<Spot>();
@@ -222,24 +223,28 @@ internal sealed partial class CoatStudio
             int ink=tool==1?-1:paint;
             Spot spot;
             bool hit=spatial?model.Pick(q.X,q.Y,Radius,ink,out spot):bank!.Fur!.Pick(q.X,q.Y,Radius,ink,out spot);
-            if(!hit||!spot.Valid)continue;
+            if(!hit||!spot.Valid||!Allowed(spot.Part))continue;
+            if(tip==1&&(stroking||spots.Count>0)&&!SpaceDabs(lastDab,spot))continue;
             var mate=mirror.Checked?Opposite(spot):spot;
             bool paired=mate!=spot;
             int length=design.Marks.Length+spots.Count;
             if(length+(paired?2:1)>Pattern.Limit){
-                status.Text="This coat is full. Undo a stroke to keep painting.";break;
+                NoRoom();break;
             }
-            Spot At(int n)=>n<design.Marks.Length?design.Marks[n]:spots[n-design.Marks.Length];
+            int countBefore=upper?design.Marks.Length-cut:cut;
+            length=countBefore+spots.Count;
+            Spot At(int n)=>n<countBefore?design.Marks[n+(upper?cut:0)]:spots[n-countBefore];
             if(length>0&&At(length-1)==spot||paired&&length>=2&&At(length-2)==spot&&At(length-1)==mate)continue;
 
-            spots.Add(spot);if(paired)spots.Add(mate);
+            lastDab=spot;spots.Add(spot);if(paired)spots.Add(mate);
+            if(tip==2)break;
         }
         previous=p;
         if(spots.Count==0)return;
         if(spots[^1].Part is >=1 and <=5 or >=7)status.Text="Socks, ears and tail marks wrap around each section.";
         else Guide();
         if(!stroking){Remember();stroking=true;}
-        design=design with{Marks=[..design.Marks,..spots]};UpdateDesign(strokesOnly:true);
+        AddSpots(spots);
     }
     internal void TestStroke(){
         previous=new Point(stage.Width/2,stage.Height/2);

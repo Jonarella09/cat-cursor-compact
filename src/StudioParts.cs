@@ -8,7 +8,7 @@ internal sealed partial class CoatStudio
     bool seated;
     void SeatBack(){
         if(drawing||panning||turning)return;
-        SwitchView(false);seated=true;pan=default;
+        StopWalk();SwitchView(false);seated=true;pan=default;
         foreach(var b in poses)Mark(b,false);
         Orbit(180,22);Zoom(100-zoom);
         status.Text="Seated view. Drag to paint the nape. Scroll to turn. Press 1 to stand.";
@@ -33,10 +33,12 @@ internal sealed partial class CoatStudio
         if(drawing||turning||panning)return;
         // Replace only the selected surfaces. A single undo restores the
         // full previous design, including small markings beneath the fill.
-        var keep=design.Marks.Where(m=>!parts.Contains(m.Part)).ToList();
-        if(keep.Count+parts.Length>Pattern.Limit){status.Text="There is no room for another marking.";return;}
+        parts=parts.Where(Allowed).ToArray();
+        if(parts.Length==0){status.Text="Choose All parts or select the matching region.";return;}
+        var keep=ActiveMarks().Where(m=>!parts.Contains(m.Part)).ToList();
+        if(keep.Count+parts.Length+(upper?cut:design.Marks.Length-cut)>Pattern.Limit){NoRoom();return;}
         foreach(int part in parts)keep.Add(Spot.Whole(part,paint));
-        Edit(design with{Marks=keep.ToArray()});Tool(0);
-        status.Text=label+" filled with #"+paint.ToString("X6")+". Ctrl + Z to undo.";
+        ReplaceLayer(keep.ToArray());Tool(0);
+        status.Text="Filled "+(region==0?label:"selected parts")+" with #"+paint.ToString("X6")+". Ctrl + Z to undo.";
     }
 }

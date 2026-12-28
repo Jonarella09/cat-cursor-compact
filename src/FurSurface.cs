@@ -7,9 +7,8 @@ internal sealed partial class FurSurface : IDisposable
 {
     const int N=Renderer.Size,Size=N*N,Stride=1408,Count=Atlas.Total+64*28+32*24;
     const int Poses=Count+3136*12+1280*2;
-    readonly SafeFileHandle file;
-    SafeFileHandle? fineRig;
-    CoatMap? detailMap;
+    readonly RigReader.StreamRef file;
+    RigReader.StreamRef? fineRig;
     PaintPlan? plan;
     readonly byte[] record=new byte[Stride];
     readonly float[] depth=new float[Size];
@@ -17,7 +16,6 @@ internal sealed partial class FurSurface : IDisposable
     readonly int[] colors=new int[Size];
     readonly float[] data=new float[692];
     internal readonly uint[] Source=new uint[Size];
-    readonly CoatMap? map;
     internal FramePool? Pool;
     bool projected,simpleFill;
     int lastKey,lastVariant,lastX,lastY;
@@ -25,31 +23,30 @@ internal sealed partial class FurSurface : IDisposable
     BrushMap? brushes;
     internal void Set(Pattern p){
         pattern=p;simpleFill=p.MapOnly;brushes=p.Marks.Length==0?null:new BrushMap(p.Marks);
-        map?.Set(p,brushes);detailMap?.Set(p,brushes);Pool?.Reset();
+        Pool?.Reset();
         plan?.Dispose();plan=null;
     }
     internal FurSurface(Coat id,Pattern? draft=null,bool transient=false)
     {
 
-        file=File.OpenHandle(Path.Combine(AppContext.BaseDirectory,"Markings.rig"),FileMode.Open,FileAccess.Read,FileShare.Read,FileOptions.RandomAccess);
+        file=RigReader.OpenHandle(Path.Combine(AppContext.BaseDirectory,"Markings.rig"),FileMode.Open,FileAccess.Read,FileShare.Read,FileOptions.RandomAccess);
         try{
             Span<byte> header=stackalloc byte[16];Read(0,header);
             if(!header[..4].SequenceEqual("RIG1"u8)||BitConverter.ToInt32(header[4..])!=Stride||
                 BitConverter.ToInt32(header[8..])!=Count||BitConverter.ToInt32(header[12..])!=Poses||
-                RandomAccess.GetLength(file)!=16L+Poses*Stride)throw new InvalidDataException("Incorrect markings file.");
-            map=CoatMap.Open();
+                RigReader.GetLength(file)!=16L+Poses*Stride)throw new InvalidDataException("Incorrect markings file.");
             Set(draft??(id==Coat.Custom?Pattern.Load():Pattern.Default(id)));
             if(id==Coat.Custom&&!transient)OpenPlan();
-        }catch{file.Dispose();map?.Dispose();throw;}
+        }catch{file.Dispose();throw;}
     }
-    void Read(int offset,Span<byte> target,SafeFileHandle? rig=null){
+    void Read(int offset,Span<byte> target,RigReader.StreamRef? rig=null){
         while(!target.IsEmpty){
-            int n=RandomAccess.Read(rig??file,target,offset);
+            int n=RigReader.Read(rig??file,target,offset);
             if(n<=0)throw new EndOfStreamException();
             target=target[n..];offset+=n;
         }
     }
-    public void Dispose(){file.Dispose();map?.Dispose();fineRig?.Dispose();detailMap?.Dispose();plan?.Dispose();}
+    public void Dispose(){Pool?.Dispose();file.Dispose();fineRig?.Dispose();plan?.Dispose();}
     // Reuse the tabby pose's original edge, stripe and eye coverage. Opaque
     // materials use reserved transparent RGB codes only in the private scratch
     // canvas. The final pixels retain their original alpha and shadow coverage.
@@ -97,7 +94,6 @@ internal sealed partial class FurSurface : IDisposable
 
     // The cursor rig has discrete ear slices. Project a continuous inner
     // panel along their centerline instead of sampling the depth in gaps.
-    // Only needed by the offline map builder and the missing-map fallback.
     Vector3 EarPoint(int part,int x,int y){
         int first=part==7?47:54;
         Vector3 tip=centers[first],basePoint=centers[first+5];
@@ -127,7 +123,7 @@ internal sealed partial class FurSurface : IDisposable
             variant!=0?Count+key*12+variant-1:key;
         if(key>=Count){
             if(key>=FineBank.End||variant!=0)throw new InvalidDataException("Unknown detail pose");
-            fineRig??=File.OpenHandle(Path.Combine(AppContext.BaseDirectory,"Fine.rig"),FileMode.Open,FileAccess.Read,FileShare.Read,FileOptions.RandomAccess);
+            fineRig??=RigReader.OpenHandle(Path.Combine(AppContext.BaseDirectory,"Fine.rig"),FileMode.Open,FileAccess.Read,FileShare.Read,FileOptions.RandomAccess);
             Read(16+Stride*(key-Count),record,fineRig);
         }else{
             if((uint)index>=Poses)throw new InvalidDataException("Unknown coat pose");
@@ -203,6 +199,7 @@ internal sealed partial class FurSurface : IDisposable
                 }
             }
         }
+        JoinEar(47); JoinEar(54);
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
@@ -275,11 +272,6 @@ internal sealed partial class FurSurface : IDisposable
         return spot.Valid;
     }
 
-    bool ExpandRegions(int key,int index){
-        if(key<Count)return map!=null&&map.Expand(index,colors);
-        if(detailMap==null){detailMap=CoatMap.Open(true);detailMap?.Set(pattern,brushes);}
-        return detailMap!=null&&detailMap.Expand(key-Count,colors);
-    }
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     static int Mix(int a,int b,int q){
         int r=256-q;
@@ -291,39 +283,38 @@ internal sealed partial class FurSurface : IDisposable
     internal void Paint(int key,int variant,int dx,int dy,Rectangle bounds,Span<uint> dst)
     {
         int index=variant>=16?Count+3136*12+(key-1856)*2+(variant>>4)-1:variant!=0?Count+key*12+variant-1:key;
-        bool mapped=ExpandRegions(key,index);
-        bool compiled=mapped&&(simpleFill||plan!=null&&plan.Apply(key>=Count?Poses+key-Count:index,colors));
+        if(key>=Count)index=Poses+key-Count;
         lastKey=key;lastVariant=variant;lastX=dx;lastY=dy;
-        projected=!mapped||brushes!=null&&!compiled;
-        if(projected)Project(key,variant,dx,dy);
         var src=Source;
         var ink=pattern.Ink;
         var style=pattern.Base;
         var cache=colors;
-        if(!mapped)Array.Fill(cache,-1);
+        Array.Fill(cache,-1);
         src.AsSpan().CopyTo(dst);
         int edge=ink[4];
         int t=bounds.Top,end=bounds.Bottom,l=bounds.Left,r=bounds.Right;
         if(pattern.BuiltIn){
-            PaintOriginal(bounds,dst,mapped,compiled);
+            PaintOriginal(bounds,dst,index);
             return;
         }
-        if(mapped&&brushes!=null&&!compiled){
-            for(int y=t;y<end;y++)for(int x=l;x<r;x++){
-                int i=y*N+x,c=cache[i];
-                if(c<(1<<25))continue;
-                int part=Coordinate(i,x,y,out Vector3 point);
-                cache[i]=(c&0x1000000)|brushes.Lookup(part,point,c&0xffffff);
-            }
-        }else if(!mapped)for(int y=t;y<end;y++)for(int x=l;x<r;x++){
+        Project(key,variant,dx,dy);
+        projected=true;
+        for(int y=t;y<end;y++)for(int x=l;x<r;x++){
             int i=y*N+x;
             uint pixel=src[i];
             if(pixel==0||(pixel>>24)!=0||pixel==0x01ff00)continue;
             int part=Coordinate(i,x,y,out Vector3 point);
             int zone=Patches.Zone(style,part,part>=7&&style==Coat.Tora?EarPoint(part,x,y):point);
             int color=ink[zone];
-            if(brushes!=null)color=brushes.Lookup(part,point,color);
+            if(brushes!=null&&plan==null)color=brushes.Lookup(part,point,color);
             cache[i]=color|((depth[i]>=-500&&owner[i]==46)?1<<24:0);
+        }
+        if(plan!=null&&!plan.Apply(index,cache)){
+            for(int y=t;y<end;y++)for(int x=l;x<r;x++){
+                int i=y*N+x,c=cache[i];if(c<0)continue;
+                int part=Coordinate(i,x,y,out Vector3 point);
+                cache[i]=(c&0x1000000)|brushes!.Lookup(part,point,c&0xffffff);
+            }
         }
         bool ginger=style is Coat.Tora or Coat.Marmalade;
         bool plainStripes=!ginger&&style!=Coat.Tortie;
@@ -351,7 +342,7 @@ internal sealed partial class FurSurface : IDisposable
                     c=Mix(c,Mix(Mix(u,b,128),Mix(a,w,128),128),106);
                 }
             }
-            if(p==0x10000||(p>>16)==2&&plainStripes){
+            if(p==0x10000||(p>>16)==2&&(plainStripes||depth[i]>=-500&&owner[i]>=47)){
                 dst[i]=0xff000000u|(uint)c;continue;
             }
             int coverage=(int)((p>>8)&255);if(coverage==255)coverage++;
@@ -373,3 +364,4 @@ internal sealed partial class FurSurface : IDisposable
         }
     }
 }
+
